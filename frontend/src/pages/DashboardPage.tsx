@@ -54,8 +54,8 @@ export default function DashboardPage() {
     <SidebarLayout activePage="dashboard" user={user} csrfToken={csrfToken}>
       <main className="dashboard-page">
         <div className="demo-disclosure">
-          <span>{user ? "SIGNED IN" : "DEMO WORKSPACE"}</span>
-          {user ? `Signed in as ${user.name ? `${user.name} (${user.email})` : user.email} · Personal overview` : "Overview of synthetic demo records · no account required"}
+          <span>{user ? "SIGNED IN" : "LIVE WORKSPACE"}</span>
+          {user ? `Signed in as ${user.name ? `${user.name} (${user.email})` : user.email} · Personal overview` : "Live appointment and support overview"}
         </div>
 
         <section className="dashboard-welcome">
@@ -140,7 +140,7 @@ export default function DashboardPage() {
       </section>
 
       <footer className="dashboard-page-footer">
-        <span>SVARA AI · Fictional business · Synthetic data only</span>
+        <span>SVARA AI · Service Reception Platform</span>
         <a href="/demo#receptionist">Return to receptionist</a>
       </footer>
       </main>

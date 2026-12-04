@@ -355,3 +355,22 @@ def test_google_oauth_concurrent_tabs_both_complete_via_browser_cookie(client, m
 
 
 OAUTH_STATE_COOKIE = "svara_google_state"
+
+
+def test_google_link_revokes_unverified_password_and_sessions(client):
+    test_client, database = client
+    signup(test_client, email="victim@example.com", password="attacker chosen password")
+    with database.connect() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM auth_sessions").fetchone()[0] == 1
+
+    user = auth._google_user(database, {"sub": "google-victim-1", "email": "victim@example.com", "name": "Victim"})
+
+    assert user["email"] == "victim@example.com"
+    with database.connect() as connection:
+        row = connection.execute("SELECT password_hash, google_subject FROM users WHERE email = 'victim@example.com'").fetchone()
+        assert row["password_hash"] is None and row["google_subject"] == "google-victim-1"
+        assert connection.execute("SELECT COUNT(*) FROM auth_sessions").fetchone()[0] == 0
+    token = csrf(test_client)
+    attempt = test_client.post("/auth/login", headers=auth_headers(token),
+                               json={"email": "victim@example.com", "password": "attacker chosen password"})
+    assert attempt.status_code == 401

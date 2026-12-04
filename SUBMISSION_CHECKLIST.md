@@ -2,7 +2,7 @@
 
 ## Before recording or submitting
 
-- [x] Backend test suite passed: 14 tests on 2026-12-03.
+- [x] Backend test suite passed: 56 tests on 2026-12-04.
 - [x] Frontend was visually verified against the live local backend.
 - [x] Text fallback and speech-interruption checks were completed manually by
   the user.
@@ -22,7 +22,7 @@
   ownership verification, idempotency, and slot-conflict checks.
 - FAQ answers use local lexical retrieval; unknown questions offer simulated
   handoff.
-- 14 backend regression tests passed on 2026-12-03.
+- 56 backend regression tests passed on 2026-12-04.
 
 ## Claims to avoid
 

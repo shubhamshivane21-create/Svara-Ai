@@ -14,9 +14,9 @@ Tagline: Understand. Respond. Take action.
   suppression, and automatic gain control where supported. The backend sends
   recordings to Deepgram Nova-3 (`en-IN`); users review and can edit transcripts
   before they reach the conversation API.
-- Spoken replies use browser `speechSynthesis` with adjustable voice, pace,
-  and volume. The configured ElevenLabs key alone does not activate server TTS;
-  that provider is not wired into this build.
+- Spoken replies use server-side ElevenLabs TTS (`POST /speech/synthesize`)
+  when `ELEVENLABS_API_KEY` is configured, and fall back to browser
+  `speechSynthesis` (adjustable voice, pace, volume) if it is unavailable.
 - Live SQLite-backed appointment dashboard with no mock appointment records.
 - Deterministic booking, rescheduling, and cancellation workflows.
 - Explicit confirmation before every booking, reschedule, or cancellation.
@@ -110,7 +110,7 @@ transcription accuracy. See
 ## Safety guarantees
 
 - No success message is returned until the SQLite mutation succeeds.
-- Active slots are protected by a database uniqueness constraint.
+- Active slots are protected by a partial unique index on (date, time) for `booked` rows, so cancelled history never blocks a slot.
 - Booking retries with the same idempotency key do not create a second record.
 - Existing appointments require reference-plus-phone ownership verification.
 - A true explicit confirmation is required at every mutation boundary.
@@ -144,7 +144,7 @@ booking is SVR-DEMO01, registered to +919876543210. It is demo-only data.
 - The conversation flow and task decisions are deterministic. When configured,
   Gemini classifies intent only; it does not generate tool calls or commit
   appointment changes.
-- FAQ retrieval is lexical token-overlap retrieval, not embedding/vector RAG.
+- FAQ retrieval is lexical token-overlap retrieval with light stemming, a small synonym map (including a few Hinglish words) and a minimum-overlap/coverage threshold so unrelated questions fall through to the handoff offer. It is not embedding/vector RAG, and Hindi/Marathi understanding is limited to those few keywords.
 - Browser voice support depends on browser and microphone permission; text
   input remains the fallback. Recorded audio is sent to Deepgram by the
   backend; the API key is never sent to the browser. Transcription is a
@@ -152,8 +152,8 @@ booking is SVR-DEMO01, registered to +919876543210. It is demo-only data.
   return a confidence score; users are asked to check names, dates, and times.
 - Real speech accuracy has not been measured. The test plan uses synthetic
   phrases and does not claim an accuracy percentage.
-- Spoken replies currently use browser synthesis. ElevenLabs server-side TTS
-  is not implemented, despite an API key being present in some local setups.
+- ElevenLabs TTS depends on the account plan; on a 402 response the backend
+  retries with a free premade voice, and the UI falls back to browser speech.
 - Human handoff is a persisted simulated queue, not a staffed live transfer.
 - Token, paid-voice usage, and cost are not measured because no metered
   usage accounting is connected to the provider calls.

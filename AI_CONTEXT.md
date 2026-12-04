@@ -4,7 +4,7 @@ Last updated: 2026-12-03 (Milestone 5 MCP and metrics slice).
 
 ## Current state
 
-The workspace contains a FastAPI + SQLite backend with deterministic appointment workflows, a persisted conversation API, local lexical FAQ retrieval, a simulated persisted handoff queue, a React frontend, a stdio MCP adapter, and persisted backend metrics. Gemini may classify intent when configured; it does not author task decisions. Deepgram is integrated for request-based speech transcription. Google OAuth and ElevenLabs TTS are not implemented.
+The workspace contains a FastAPI + SQLite backend with deterministic appointment workflows, a persisted conversation API, local lexical FAQ retrieval, a simulated persisted handoff queue, a React frontend, a stdio MCP adapter, and persisted backend metrics. Gemini may classify intent when configured; it does not author task decisions. Deepgram is integrated for request-based speech transcription. Google OAuth and server-side ElevenLabs TTS are implemented (see README).
 
 ## Implemented files
 
@@ -251,7 +251,7 @@ The browser captures mono audio with echo cancellation, noise suppression, and
 automatic gain control where supported, then sends it to the backend for
 Deepgram Nova-3 transcription using `en-IN`. The API returns transcript text
 but no confidence score; the interface explicitly tells users to double-check
-names, dates, and times. Browser `speechSynthesis` is used for spoken replies.
-ElevenLabs TTS is not connected. Real recognition accuracy and microphone
+names, dates, and times. Spoken replies use ElevenLabs when configured, else
+browser `speechSynthesis`. Real recognition accuracy and microphone
 permissions have not been verified; see `tests/speech_scenarios.md`.
 

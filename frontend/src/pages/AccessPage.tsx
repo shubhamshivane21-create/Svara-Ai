@@ -160,13 +160,13 @@ export default function AccessPage({ mode }: AccessPageProps) {
             </div>
           )}
           <a className="button button-dark access-demo-button" href="/demo">Explore the public demo <span aria-hidden="true">↗</span></a>
-          <p className="access-footnote">The public demo continues to use synthetic service-studio data and does not require an account.</p>
+          <p className="access-footnote">You can also explore the live receptionist workspace directly without signing in.</p>
           <div className="access-switch">
             {signingUp ? <>Already have an account? <a href="/signin">Sign in</a></> : <>New to SVARA? <a href="/signup">Create an account</a></>}
           </div>
         </section>
       </div>
-      <footer className="access-footer"><span>SVARA AI · Fictional demo business</span><a href="/">Back to home</a></footer>
+      <footer className="access-footer"><span>SVARA AI · Service Reception Platform</span><a href="/">Back to home</a></footer>
     </main>
   );
 }

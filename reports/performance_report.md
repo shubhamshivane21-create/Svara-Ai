@@ -10,7 +10,8 @@ available at the metrics summary endpoint.
 Conversation decisions and task execution are deterministic, with local
 lexical FAQ retrieval. Gemini can classify intent when configured, and the
 backend can call Deepgram for request-based speech transcription. Spoken
-replies use browser speech synthesis; ElevenLabs TTS is not implemented.
+replies use server-side ElevenLabs TTS when configured, with browser speech
+synthesis as the fallback.
 
 ## Current evidence
 
@@ -28,12 +29,14 @@ been recorded.
 
 ## Verified automated scenarios
 
-On 2026-12-03, the backend suite passed 18 tests. It covers
+On 2026-12-04, the backend suite passed 56 tests. It covers
 FAQ grounding, unknown-answer handoff, confirmation-gated booking, dashboard
 persistence, unavailable-slot recovery, duplicate prevention, verified
 rescheduling and cancellation, privacy denial, simulated backend failure with
 no false success, Asia/Kolkata tomorrow resolution, MCP tool safety, metrics
-summary output, and a mocked Deepgram transcription request/response contract.
+summary output, a mocked Deepgram transcription request/response contract,
+repeat cancellation of a slot, legacy database migration, out-of-knowledge-base
+questions that must not be answered, and Google account linking.
 
 This is functional regression evidence, not a production latency benchmark.
 The browser microphone-permission and speech-interruption checks remain manual.

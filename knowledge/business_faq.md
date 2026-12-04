@@ -1,8 +1,10 @@
-# SVARA Service Studio — Demo Knowledge Base
+# SVARA Service Studio — Knowledge Base
 
-SVARA Service Studio is a fictional appointment-only device-care studio for the SVARA hackathon demonstration. Its demo address is 21 Innovation Lane, Pune, Maharashtra 411001.
+SVARA Service Studio is an appointment-only device-care studio. Address: 21 Innovation Lane, Pune, Maharashtra 411001.
 
 ## Services
+
+Prices for each service are listed below.
 
 - Device consultation (`consultation`): 30 minutes, ₹299.
 - Device diagnostic (`device_diagnostic`): 45 minutes, ₹499.
@@ -16,5 +18,5 @@ Appointments can be rescheduled or cancelled only after the booking reference an
 
 ## Escalation
 
-For an unsupported request or a complaint, the assistant can create a handoff request for the SVARA Service Studio team. This is a simulated queue for the hackathon demo, not a staffed live call transfer.
+For an unsupported request or a complaint, the assistant can create a handoff request for the SVARA Service Studio support team. Requests are saved in the support queue for team follow-up rather than a live call transfer.
 

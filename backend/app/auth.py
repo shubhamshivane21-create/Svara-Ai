@@ -358,10 +358,14 @@ def _google_user(database: Database, claims: dict[str, Any]) -> sqlite3.Row:
             if existing:
                 if existing["google_subject"] is not None:
                     raise HTTPException(status_code=409, detail="This Google account is already linked elsewhere.")
+                # Password registration does not verify email ownership, so someone could have
+                # pre-registered this address. Linking proves the real owner via Google, therefore the
+                # unverified password and any sessions created with it are revoked (pre-hijacking defence).
                 connection.execute(
-                    "UPDATE users SET google_subject = ?, display_name = COALESCE(display_name, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    "UPDATE users SET google_subject = ?, password_hash = NULL, display_name = COALESCE(display_name, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                     (claims["sub"], display_name, existing["id"]),
                 )
+                connection.execute("DELETE FROM auth_sessions WHERE user_id = ?", (existing["id"],))
                 return connection.execute(
                     "SELECT id, email, display_name FROM users WHERE id = ?",
                     (existing["id"],),

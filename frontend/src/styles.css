@@ -623,6 +623,7 @@ body {
   z-index: 20;
 }
 .sidebar-collapsed .sidebar { width: 82px; flex-basis: 82px; padding: 20px 12px; }
+.sidebar.sidebar-hover-expanded { box-shadow: 12px 0 36px rgba(0, 0, 0, 0.35); }
 .sidebar-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sidebar-collapsed .sidebar-brand .brand span { display: none; }
 .sidebar-toggle {

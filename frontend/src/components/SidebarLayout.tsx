@@ -27,7 +27,9 @@ export default function SidebarLayout({
   children,
 }: SidebarLayoutProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const isVisuallyCollapsed = collapsed && !hovered;
 
   const handleSignOut = () => {
     if (!csrfToken) return;
@@ -35,7 +37,7 @@ export default function SidebarLayout({
   };
 
   return (
-    <div className={"workspace-frame" + (collapsed ? " sidebar-collapsed" : "")}>
+    <div className={"workspace-frame" + (isVisuallyCollapsed ? " sidebar-collapsed" : "")}>
       {mobileOpen && (
         <div
           className="sidebar-backdrop"
@@ -44,7 +46,14 @@ export default function SidebarLayout({
         />
       )}
 
-      <aside className={"sidebar" + (mobileOpen ? " open" : "")} aria-label="Workspace sidebar">
+      <aside
+        className={"sidebar" + (mobileOpen ? " open" : "") + (collapsed && hovered ? " sidebar-hover-expanded" : "")}
+        aria-label="Workspace sidebar"
+        onMouseEnter={() => {
+          if (collapsed) setHovered(true);
+        }}
+        onMouseLeave={() => setHovered(false)}
+      >
         <div className="sidebar-top">
           <div className="sidebar-brand">
             <Brand />
@@ -52,9 +61,12 @@ export default function SidebarLayout({
           <button
             type="button"
             className="sidebar-toggle"
-            onClick={() => setCollapsed((value) => !value)}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => {
+              setCollapsed((value) => !value);
+              setHovered(false);
+            }}
+            aria-label={collapsed ? "Pin sidebar open" : "Collapse sidebar"}
+            title={collapsed ? "Pin sidebar open" : "Collapse sidebar"}
           >
             {collapsed ? "»" : "«"}
           </button>
@@ -83,7 +95,7 @@ export default function SidebarLayout({
 
         <div className="sidebar-bottom">
           <div className="sidebar-theme-box">
-            <ThemeSwitcher compact={collapsed} />
+            <ThemeSwitcher compact={isVisuallyCollapsed} />
           </div>
 
           <div className="sidebar-account">

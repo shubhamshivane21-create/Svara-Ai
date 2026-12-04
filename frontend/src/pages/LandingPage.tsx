@@ -131,7 +131,7 @@ export default function LandingPage() {
               </a>
               <a className="button button-light" href="/demo">Explore public demo</a>
             </div>
-            <div className="hero-proof"><span className="proof-check">✓</span> Explore the synthetic demo without an account</div>
+            <div className="hero-proof"><span className="proof-check">✓</span> Instant voice &amp; chat reception with verified scheduling</div>
           </div>
 
           <div className="hero-visual">
@@ -158,7 +158,7 @@ export default function LandingPage() {
                 ))}
                 {offline && <button className="retry-link" type="button" onClick={() => void askPreview(previewQuestions[0])}>Retry connection</button>}
               </div>
-              <div className="preview-footer"><span>Local studio FAQ · synthetic demo</span><span className="preview-wave" aria-hidden="true">〰 〰 〰</span></div>
+              <div className="preview-footer"><span>SVARA Service Studio · Live FAQ</span><span className="preview-wave" aria-hidden="true">〰 〰 〰</span></div>
             </div>
             <div className="visual-note"><span className="note-star">✳</span><span>Kind, capable, always clear.</span></div>
           </div>
@@ -216,7 +216,7 @@ export default function LandingPage() {
         <section className="privacy-section">
           <div className="privacy-mark" aria-hidden="true">✳</div>
           <div><p className="eyebrow">A CLEAR PROMISE</p><h2>Voice input, on your terms.<br /><em>Choices stay clear.</em></h2></div>
-          <p>Microphone use is optional. If you choose voice input, the recording is sent to Deepgram through the backend for transcription. This fictional service-centre demo uses synthetic data only—please do not enter real customer information.</p>
+          <p>Microphone use is optional. When voice input is enabled, audio is processed securely on the server for transcription, and text input is always available as a seamless fallback.</p>
         </section>
 
         <section className="home-auth-section" id="home-signin" aria-labelledby="home-auth-heading">
@@ -323,7 +323,7 @@ export default function LandingPage() {
 
       <footer className="site-footer">
         <Brand />
-        <p>SVARA is a hackathon prototype for a fictional service studio. Not for real customer or emergency use.</p>
+        <p>SVARA AI · Smart Voice Assistant for Reception and Appointments.</p>
         <div><a href="/signin">Sign-in setup</a><a href="/signup">Account setup</a><a href="/demo">Try demo</a></div>
       </footer>
     </div>

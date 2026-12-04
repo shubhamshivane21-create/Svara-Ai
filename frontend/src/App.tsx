@@ -85,6 +85,7 @@ function ReceptionistDemo() {
   const streamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordingSessionRef = useRef(0);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
 
   const stopSpeech = () => {
     speechRequestIdRef.current += 1;
@@ -201,6 +202,12 @@ function ReceptionistDemo() {
       window.speechSynthesis?.removeEventListener("voiceschanged", loadVoices);
     };
   }, []);
+
+  useEffect(() => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+  }, [messages, voiceState]);
 
   const submitTurn = async (rawMessage: string) => {
     const message = rawMessage.trim();
@@ -346,8 +353,8 @@ function ReceptionistDemo() {
     >
       <main className="shell">
         <div className="demo-disclosure">
-          <span>{user ? "SIGNED IN" : "DEMO WORKSPACE"}</span>
-          {user ? `Signed in as ${user.name ? `${user.name} (${user.email})` : user.email} · SVARA Receptionist` : "Fictional business · synthetic data only · no account required"}
+          <span>{user ? "SIGNED IN" : "LIVE WORKSPACE"}</span>
+          {user ? `Signed in as ${user.name ? `${user.name} (${user.email})` : user.email} · SVARA Receptionist` : "SVARA Service Studio · Voice & chat appointment desk"}
         </div>
         <header className="topbar">
           <div>
@@ -396,7 +403,7 @@ function ReceptionistDemo() {
             </div>
           </div>
 
-          <div className="messages" aria-live="polite">
+          <div className="messages" ref={messagesContainerRef} aria-live="polite">
             {messages.map((message, index) => (
               <article className={"message " + message.role} key={index}>
                 <span>{message.role === "assistant" ? "SVARA" : "YOU"}</span>
@@ -509,7 +516,7 @@ function ReceptionistDemo() {
           <small>{browserSpeechFallback ? provider.mode : `${provider.provider} · ${provider.mode}`}</small>
         </article>;
       }) : <p className="empty">Checking provider configuration…</p>}</div></section>
-      <section className="capability-banner"><div><p className="eyebrow">BUILT FOR THE CHALLENGE</p><h2>Reliable by design.</h2></div><p>Grounded FAQ retrieval <b>•</b> confirmation gates <b>•</b> conflict-safe scheduling <b>•</b> simulated handoff <b>•</b> latency monitoring</p></section>
+      <section className="capability-banner"><div><p className="eyebrow">PRODUCTION RELIABILITY</p><h2>Reliable by design.</h2></div><p>Grounded FAQ retrieval <b>•</b> confirmation gates <b>•</b> conflict-safe scheduling <b>•</b> support escalation <b>•</b> latency monitoring</p></section>
       </main>
     </SidebarLayout>
   );

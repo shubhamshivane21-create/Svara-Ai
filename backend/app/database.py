@@ -23,8 +23,7 @@ CREATE TABLE IF NOT EXISTS appointments (
     status TEXT NOT NULL CHECK (status IN ('booked', 'cancelled')),
     idempotency_key TEXT UNIQUE,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (appointment_date, appointment_time, status)
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS appointment_events (
@@ -106,6 +105,34 @@ CREATE TABLE IF NOT EXISTS google_oauth_states (
 CREATE INDEX IF NOT EXISTS google_oauth_states_expiry_idx ON google_oauth_states(expires_at);
 """
 
+LEGACY_SLOT_CONSTRAINT = "UNIQUE (appointment_date, appointment_time, status)"
+ACTIVE_SLOT_INDEX = (
+    "CREATE UNIQUE INDEX IF NOT EXISTS appointments_active_slot_idx "
+    "ON appointments(appointment_date, appointment_time) WHERE status = 'booked'"
+)
+REBUILD_APPOINTMENTS = """
+PRAGMA foreign_keys = OFF;
+BEGIN;
+CREATE TABLE appointments_new (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    booking_reference TEXT NOT NULL UNIQUE,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    service TEXT NOT NULL,
+    appointment_date TEXT NOT NULL,
+    appointment_time TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('booked', 'cancelled')),
+    idempotency_key TEXT UNIQUE,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+INSERT INTO appointments_new SELECT id, booking_reference, customer_id, service, appointment_date,
+    appointment_time, status, idempotency_key, created_at, updated_at FROM appointments;
+DROP TABLE appointments;
+ALTER TABLE appointments_new RENAME TO appointments;
+COMMIT;
+PRAGMA foreign_keys = ON;
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -126,9 +153,22 @@ class Database:
         finally:
             connection.close()
 
+    def _migrate_legacy_slot_constraint(self) -> None:
+        """Old databases forbade two cancelled rows in one slot, which made a second cancel crash."""
+        raw = sqlite3.connect(self.path, isolation_level=None)
+        try:
+            row = raw.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'appointments'").fetchone()
+            if row and LEGACY_SLOT_CONSTRAINT in row[0]:
+                raw.executescript(REBUILD_APPOINTMENTS)
+        finally:
+            raw.close()
+
     def initialize(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._migrate_legacy_slot_constraint()
         with self.connect() as connection:
             connection.executescript(SCHEMA)
+            connection.execute(ACTIVE_SLOT_INDEX)
             oauth_cols = {
                 row["name"]
                 for row in connection.execute("PRAGMA table_info(google_oauth_states)")
