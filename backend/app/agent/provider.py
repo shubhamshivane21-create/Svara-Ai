@@ -11,7 +11,7 @@ Use validated tools only. Never claim a booking, reschedule, or cancellation
 succeeded until the backend confirms it. Verify identity before changing
 records and require explicit confirmation for every mutation."""
 
-GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
+GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent"
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,9 @@ class RuleBasedProvider:
     """Offline deterministic intent provider."""
 
     def classify_intent(self, message: str) -> Intent:
-        text = message.lower()
+        text = message.lower().strip()
+        if re.fullmatch(r"(hi|hello|hey|good morning|good afternoon|good evening|namaste)[!. ]*", text):
+            return Intent("greeting")
         if re.search(r"\b(human|handoff|person|agent|representative)\b", text):
             return Intent("handoff")
         if re.search(r"\bpolicy\b", text):
@@ -34,6 +36,8 @@ class RuleBasedProvider:
             return Intent("cancel")
         if re.search(r"\b(book|appointment|schedule|reserve|slot)\b", text):
             return Intent("book")
+        if re.search(r"\b(available|availability|free|open at)\b", text):
+            return Intent("availability")
         return Intent("faq")
 
 
@@ -46,11 +50,14 @@ class GeminiIntentProvider:
         key = get_settings().gemini_api_key
         if not key:
             return None
-        if re.search(r"\bpolicy\b", message.lower()):
+        lowered = message.lower().strip()
+        if re.fullmatch(r"(hi|hello|hey|good morning|good afternoon|good evening|namaste)[!. ]*", lowered):
+            return Intent("greeting")
+        if re.search(r"\bpolicy\b", lowered):
             return Intent("faq")
         prompt = (
             "Classify the customer message for an appointment receptionist. Reply with exactly one word: "
-            "book, reschedule, cancel, handoff, or faq. Do not explain. Message: " + message
+            "greeting, availability, book, reschedule, cancel, handoff, or faq. Do not explain. Message: " + message
         )
         try:
             response = httpx.post(
@@ -61,7 +68,8 @@ class GeminiIntentProvider:
             )
             response.raise_for_status()
             text = response.json()["candidates"][0]["content"]["parts"][0]["text"].strip().lower()
-            return Intent(text) if text in {"book", "reschedule", "cancel", "handoff", "faq"} else None
+            valid = {"greeting", "availability", "book", "reschedule", "cancel", "handoff", "faq"}
+            return Intent(text) if text in valid else None
         except (httpx.HTTPError, KeyError, IndexError, TypeError):
             return None
 

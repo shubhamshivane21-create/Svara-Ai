@@ -1027,3 +1027,11 @@ html[data-theme="light"] .hero-highlight { background: linear-gradient(120deg, #
 @media (max-width: 900px) {
   .shell .grid { grid-template-columns: 1fr; }
 }
+.system-health-panel {
+  margin-top: 18px; padding: 16px 20px; border-radius: 16px;
+  border: 1px solid var(--sv-border); background: var(--sv-bg-elevated); color: var(--sv-text);
+}
+.system-health-panel summary {
+  cursor: pointer; font-size: .86rem; font-weight: 700; color: var(--sv-text-muted);
+}
+.system-health-panel[open] summary { color: var(--sv-text); }

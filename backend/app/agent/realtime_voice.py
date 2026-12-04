@@ -35,7 +35,8 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
         await websocket.close(code=1008)
         return
 
-    language = websocket.query_params.get("language") or settings.speech_language or "en-IN"
+    raw_language = websocket.query_params.get("language") or settings.speech_language or "en-IN"
+    language = "hi" if raw_language == "hi-IN" else raw_language
     conversation_id: str | None = websocket.query_params.get("conversation_id") or None
     params = urlencode({
         "model": "nova-3",
@@ -46,14 +47,16 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
         "interim_results": "true",
         "punctuate": "true",
         "smart_format": "true",
-        "endpointing": "350",
-        "utterance_end_ms": "1000",
+        "endpointing": "400",
+        "utterance_end_ms": "1200",
         "vad_events": "true",
     })
     dg_url = f"{DEEPGRAM_WS_URL}?{params}"
 
     active_turn_task: asyncio.Task | None = None
     transcript_parts: list[str] = []
+    last_submitted_text = ""
+    last_submitted_at = 0.0
 
     async def cancel_active_turn() -> None:
         nonlocal active_turn_task
@@ -63,25 +66,32 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
                 await active_turn_task
         active_turn_task = None
 
+    async def safe_send(payload: dict) -> None:
+        with contextlib.suppress(Exception):
+            await websocket.send_json(payload)
+
     async def run_turn(utterance: str) -> None:
         nonlocal conversation_id
         clean = utterance.strip()
         if not clean:
             return
         started = perf_counter()
-        await websocket.send_json({"type": "state", "state": "thinking"})
+        logger.info("Voice turn started: conv=%s chars=%d", conversation_id, len(clean))
+        await safe_send({"type": "state", "state": "thinking"})
         try:
             reply = await run_in_threadpool(process_turn, database, conversation_id, clean)
             conversation_id = reply["conversation_id"]
+            duration = elapsed_ms(started)
             record_event(
                 database,
                 event_type="conversation_turn",
                 conversation_id=conversation_id,
                 action=reply.get("pending_action"),
                 outcome="success",
-                duration_ms=elapsed_ms(started),
+                duration_ms=duration,
             )
-            await websocket.send_json({
+            logger.info("Voice turn reply ready: conv=%s state=%s ms=%.1f", conversation_id, reply["state"], duration)
+            await safe_send({
                 "type": "assistant_text",
                 "conversation_id": conversation_id,
                 "state": reply["state"],
@@ -99,7 +109,7 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
                         current_settings.elevenlabs_api_key,
                         current_settings.elevenlabs_voice_id,
                     )
-                    await websocket.send_json({
+                    await safe_send({
                         "type": "audio",
                         "mime": "audio/mpeg",
                         "data": base64.b64encode(audio).decode("ascii"),
@@ -107,8 +117,9 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
                     return
                 except (httpx.HTTPError, ValueError) as exc:
                     logger.warning("Realtime TTS failed (%s); falling back to browser speech.", type(exc).__name__)
-            await websocket.send_json({"type": "speak_browser", "text": reply["response"]})
+            await safe_send({"type": "speak_browser", "text": reply["response"]})
         except asyncio.CancelledError:
+            logger.info("Voice turn cancelled by newer user turn: conv=%s", conversation_id)
             raise
         except Exception as exc:
             logger.warning("Realtime voice turn failed (%s): %s", type(exc).__name__, exc)
@@ -121,14 +132,26 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
                 duration_ms=elapsed_ms(started),
                 error_category="realtime_error",
             )
-            await websocket.send_json({"type": "error", "detail": str(exc)})
-            await websocket.send_json({"type": "state", "state": "listening"})
+            await safe_send({"type": "error", "detail": f"Voice processing error: {exc}"})
+            await safe_send({"type": "state", "state": "listening"})
 
-    def trigger_turn(text: str) -> None:
-        nonlocal active_turn_task
+    async def submit_final_utterance(text: str) -> None:
+        nonlocal active_turn_task, last_submitted_text, last_submitted_at
+        clean = text.strip()
+        if not clean:
+            return
+        now = perf_counter()
+        # Prevent duplicate submission if speech_final and UtteranceEnd fire back-to-back
+        if clean.casefold() == last_submitted_text.casefold() and (now - last_submitted_at) < 1.5:
+            return
+        last_submitted_text = clean
+        last_submitted_at = now
+        await safe_send({"type": "transcript", "text": clean, "is_final": True})
         if active_turn_task and not active_turn_task.done():
             active_turn_task.cancel()
-        active_turn_task = asyncio.create_task(run_turn(text))
+            with contextlib.suppress(asyncio.CancelledError):
+                await active_turn_task
+        active_turn_task = asyncio.create_task(run_turn(clean))
 
     try:
         async with websockets.connect(
@@ -137,7 +160,8 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
             ping_interval=20,
             ping_timeout=20,
         ) as dg_ws:
-            await websocket.send_json({"type": "state", "state": "listening"})
+            logger.info("Deepgram streaming WS connected (lang=%s)", language)
+            await safe_send({"type": "state", "state": "listening"})
 
             async def client_to_deepgram() -> None:
                 nonlocal conversation_id
@@ -157,15 +181,19 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
                             continue
                         msg_type = payload.get("type")
                         if msg_type == "barge_in":
-                            await cancel_active_turn()
-                            await websocket.send_json({"type": "state", "state": "listening"})
+                            await safe_send({"type": "state", "state": "listening"})
                         elif msg_type == "reset":
                             await cancel_active_turn()
                             conversation_id = None
                             transcript_parts.clear()
-                            await websocket.send_json({"type": "state", "state": "listening"})
+                            await safe_send({"type": "state", "state": "listening"})
+                        elif msg_type == "flush":
+                            if transcript_parts:
+                                buffered = " ".join(transcript_parts).strip()
+                                transcript_parts.clear()
+                                await submit_final_utterance(buffered)
                         elif msg_type == "text_turn" and isinstance(payload.get("text"), str):
-                            trigger_turn(payload["text"])
+                            await submit_final_utterance(payload["text"])
                         elif msg_type == "keepalive":
                             await dg_ws.send(json.dumps({"type": "KeepAlive"}))
 
@@ -179,16 +207,14 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
                         continue
                     msg_type = data.get("type")
                     if msg_type == "SpeechStarted":
-                        await cancel_active_turn()
-                        await websocket.send_json({"type": "speech_started"})
+                        # Only notify frontend to stop TTS playback if speaking; do NOT cancel in-flight AI reply.
+                        await safe_send({"type": "speech_started"})
                         continue
                     if msg_type == "UtteranceEnd":
                         if transcript_parts:
                             final_text = " ".join(transcript_parts).strip()
                             transcript_parts.clear()
-                            if final_text:
-                                await websocket.send_json({"type": "transcript", "text": final_text, "is_final": True})
-                                trigger_turn(final_text)
+                            await submit_final_utterance(final_text)
                         continue
                     if msg_type == "Results":
                         alt = (data.get("channel") or {}).get("alternatives") or [{}]
@@ -198,27 +224,32 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
                         if transcript:
                             if is_final:
                                 transcript_parts.append(transcript)
-                                await websocket.send_json({
-                                    "type": "transcript",
-                                    "text": " ".join(transcript_parts).strip(),
-                                    "is_final": False,
-                                })
-                            else:
-                                preview = " ".join(transcript_parts + [transcript]).strip()
-                                await websocket.send_json({
-                                    "type": "transcript",
-                                    "text": preview,
-                                    "is_final": False,
-                                })
+                            preview = (
+                                " ".join(transcript_parts).strip()
+                                if is_final
+                                else " ".join(transcript_parts + [transcript]).strip()
+                            )
+                            await safe_send({
+                                "type": "transcript",
+                                "text": preview,
+                                "is_final": False,
+                            })
                         if speech_final and transcript_parts:
                             final_text = " ".join(transcript_parts).strip()
                             transcript_parts.clear()
-                            if final_text:
-                                await websocket.send_json({"type": "transcript", "text": final_text, "is_final": True})
-                                trigger_turn(final_text)
+                            await submit_final_utterance(final_text)
+
+            async def keepalive_deepgram() -> None:
+                while True:
+                    await asyncio.sleep(5.0)
+                    await dg_ws.send(json.dumps({"type": "KeepAlive"}))
 
             done, pending = await asyncio.wait(
-                [asyncio.create_task(client_to_deepgram()), asyncio.create_task(deepgram_to_client())],
+                [
+                    asyncio.create_task(client_to_deepgram()),
+                    asyncio.create_task(deepgram_to_client()),
+                    asyncio.create_task(keepalive_deepgram()),
+                ],
                 return_when=asyncio.FIRST_COMPLETED,
             )
             for task in pending:
@@ -232,7 +263,6 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
         pass
     except Exception as exc:
         logger.warning("Voice WebSocket closed with error (%s): %s", type(exc).__name__, exc)
-        with contextlib.suppress(Exception):
-            await websocket.send_json({"type": "error", "detail": "Real-time voice connection closed. Use text fallback or reconnect."})
+        await safe_send({"type": "error", "detail": "Real-time voice connection closed. Use text fallback or reconnect."})
     finally:
         await cancel_active_turn()

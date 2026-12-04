@@ -74,17 +74,16 @@ def _details(message: str) -> dict:
         if matched:
             value = matched.group(1).strip()
             found[key] = value.upper() if key == "booking_reference" else value
-    if "appointment_time" not in found:
-        ampm = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", message, re.I)
-        if ampm:
-            hour = int(ampm.group(1))
-            minute = int(ampm.group(2) or "0")
-            meridiem = ampm.group(3).lower()
-            if meridiem == "pm" and hour != 12:
-                hour += 12
-            elif meridiem == "am" and hour == 12:
-                hour = 0
-            found["appointment_time"] = f"{hour:02d}:{minute:02d}"
+    ampm = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", message, re.I)
+    if ampm:
+        hour = int(ampm.group(1))
+        minute = int(ampm.group(2) or "0")
+        meridiem = ampm.group(3).lower()
+        if meridiem == "pm" and hour != 12:
+            hour += 12
+        elif meridiem == "am" and hour == 12:
+            hour = 0
+        found["appointment_time"] = f"{hour:02d}:{minute:02d}"
     if len(found.get("appointment_time", "")) == 4:
         found["appointment_time"] = f"0{found['appointment_time']}"
     normalized = message.lower().replace("-", " ")
@@ -158,6 +157,13 @@ def _collect_change(database: Database, identifier: str, context: dict, message:
 def _confirm(database: Database, identifier: str, state: str, context: dict, message: str) -> dict:
     cleaned_message = re.sub(r"[.!]", "", message.strip().lower())
     if cleaned_message not in CONFIRMATIONS:
+        updates = _details(message)
+        if updates and state == "awaiting_booking_confirmation":
+            context.update(updates)
+            return _collect_booking(database, identifier, context, message)
+        if updates and state == "awaiting_reschedule_confirmation":
+            context.update(updates)
+            return _collect_change(database, identifier, context, message, "reschedule")
         return _reply(database, identifier, state, context, "No change has been made. Reply yes only when you want to confirm.")
     try:
         if state == "awaiting_booking_confirmation":
@@ -178,10 +184,59 @@ def _confirm(database: Database, identifier: str, state: str, context: dict, mes
                       f"I could not complete that request: {error}. No success has been confirmed.")
 
 
-def _start_action(database: Database, identifier: str, message: str, intent: str) -> dict:
+def _start_action(database: Database, identifier: str, context: dict, message: str, intent: str) -> dict:
     """Route a new actionable request, including one made after an FAQ fallback."""
+    if intent == "greeting":
+        name = context.get("customer_name")
+        greeting = f"Hello {name}! " if name else "Hello! "
+        return _reply(
+            database,
+            identifier,
+            "new",
+            context,
+            greeting + "I am SVARA, your AI receptionist. How can I help you today—would you like to check hours, ask about services, or book an appointment?",
+        )
     if intent == "book":
-        return _collect_booking(database, identifier, {"action": "book"}, message)
+        booking_context = {"action": "book"}
+        if context.get("customer_name"):
+            booking_context["customer_name"] = context["customer_name"]
+        if context.get("phone"):
+            booking_context["phone"] = context["phone"]
+        return _collect_booking(database, identifier, booking_context, message)
+    if intent == "availability":
+        details = _details(message)
+        target_date = details.get("appointment_date") or (datetime.now(TIMEZONE).date() + timedelta(days=1)).isoformat()
+        target_service = details.get("service") or "consultation"
+        target_time = details.get("appointment_time")
+        try:
+            result = check_availability(database, target_service, date.fromisoformat(target_date), target_time)
+        except (BusinessRuleError, ValueError) as error:
+            return _reply(database, identifier, "new", context, f"I could not check availability: {error}")
+        if target_time:
+            if result["available"]:
+                return _reply(
+                    database,
+                    identifier,
+                    "new",
+                    context,
+                    f"Yes, {target_time} on {target_date} is available for {target_service}. Would you like to book it?",
+                )
+            options = ", ".join(result["alternatives"]) or "no remaining slots"
+            return _reply(
+                database,
+                identifier,
+                "new",
+                context,
+                f"{target_time} on {target_date} is unavailable. Available times include: {options}.",
+            )
+        options = ", ".join(result["alternatives"][:6]) or "no remaining slots"
+        return _reply(
+            database,
+            identifier,
+            "new",
+            context,
+            f"Available {target_service} slots on {target_date} include: {options}.",
+        )
     if intent in {"reschedule", "cancel"}:
         return _reply(database, identifier, f"collecting_{intent}", {"action": intent},
                       f"I can help {intent}. Please provide your booking reference and registered phone" +
@@ -191,10 +246,20 @@ def _start_action(database: Database, identifier: str, message: str, intent: str
         return _reply(database, identifier, "completed", {},
                       f"I created handoff request {handoff['handoff_reference']}. This is a simulated queue, not a live call transfer.",
                       completed=True)
+    intro_details = _details(message)
+    if intro_details.get("customer_name") and len(message.split()) <= 6:
+        context["customer_name"] = intro_details["customer_name"]
+        return _reply(
+            database,
+            identifier,
+            "new",
+            context,
+            f"Nice to meet you, {context['customer_name']}! How can I assist you today?",
+        )
     answer = grounded_answer(message)
     if answer:
-        return _reply(database, identifier, "new", {}, answer["answer"])
-    return _reply(database, identifier, "handoff_offered", {},
+        return _reply(database, identifier, "new", context, answer["answer"])
+    return _reply(database, identifier, "handoff_offered", context,
                   "I do not have that information in the SVARA Service Studio FAQ. Reply human handoff to create a simulated support request.")
 
 
@@ -206,7 +271,7 @@ def process_turn(database: Database, conversation_id: str | None, message: str) 
     if state in {"new", "handoff_offered", "completed", "action_error"}:
         # A user may ask an unrelated FAQ question and then ask to book. Do not
         # trap that request in the handoff fallback or force a browser refresh.
-        return _start_action(database, identifier, message, intent)
+        return _start_action(database, identifier, context, message, intent)
     if state == "collecting_booking":
         return _collect_booking(database, identifier, context, message)
     if state == "collecting_reschedule":

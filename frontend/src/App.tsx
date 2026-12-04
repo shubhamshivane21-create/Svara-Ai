@@ -112,6 +112,7 @@ function ReceptionistDemo() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const keepaliveTimerRef = useRef<number | null>(null);
   const mutedRef = useRef(false);
   const voiceActiveRef = useRef(false);
   const voiceStateRef = useRef<VoiceState>("idle");
@@ -218,6 +219,10 @@ function ReceptionistDemo() {
 
   const stopVoiceSession = () => {
     stopSpeech();
+    if (keepaliveTimerRef.current !== null) {
+      window.clearInterval(keepaliveTimerRef.current);
+      keepaliveTimerRef.current = null;
+    }
     if (processorRef.current) {
       processorRef.current.disconnect();
       processorRef.current.onaudioprocess = null;
@@ -230,6 +235,9 @@ function ReceptionistDemo() {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (wsRef.current) {
+      if (wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: "flush" }));
+      }
       wsRef.current.onclose = null;
       wsRef.current.close();
       wsRef.current = null;
@@ -343,6 +351,12 @@ function ReceptionistDemo() {
       });
       streamRef.current = stream;
 
+      const audioContext = new AudioContext();
+      if (audioContext.state === "suspended") {
+        await audioContext.resume();
+      }
+      audioContextRef.current = audioContext;
+
       const params = new URLSearchParams({ language });
       if (conversationId) params.set("conversation_id", conversationId);
       const ws = new WebSocket(`${wsBase}/ws/voice?${params.toString()}`);
@@ -352,10 +366,10 @@ function ReceptionistDemo() {
       ws.onopen = () => {
         setVoiceActive(true);
         setVoiceState("listening");
-        const audioContext = new AudioContext();
-        audioContextRef.current = audioContext;
         const source = audioContext.createMediaStreamSource(stream);
         const processor = audioContext.createScriptProcessor(4096, 1, 1);
+        const silentGain = audioContext.createGain();
+        silentGain.gain.value = 0;
         processorRef.current = processor;
 
         processor.onaudioprocess = (event) => {
@@ -376,7 +390,14 @@ function ReceptionistDemo() {
         };
 
         source.connect(processor);
-        processor.connect(audioContext.destination);
+        processor.connect(silentGain);
+        silentGain.connect(audioContext.destination);
+
+        keepaliveTimerRef.current = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "keepalive" }));
+          }
+        }, 8000);
       };
 
       ws.onmessage = async (event) => {
@@ -509,7 +530,7 @@ function ReceptionistDemo() {
                 aria-label="Voice language"
               >
                 <option value="en-IN">English (IN)</option>
-                <option value="hi-IN">Hindi</option>
+                <option value="hi">Hindi</option>
                 <option value="mr-IN">Marathi</option>
               </select>
               <span className={"state state-" + voiceState}>{stateLabel[voiceState]}</span>
@@ -666,21 +687,48 @@ function ReceptionistDemo() {
         </aside>
       </section>
       <section className="handoff-panel" id="support">
-        <div className="card-heading"><div><p className="eyebrow">HUMAN SUPPORT QUEUE</p><h2>Escalations with context</h2></div><span className="queue-status">{handoffs.length} saved</span></div>
-        <p className="handoff-intro">This is a persisted simulated queue—not a live-agent connection. Each request includes a concise conversation summary for follow-up.</p>
-        <div className="handoff-list">{handoffs.length === 0 ? <p className="empty">No handoff requests yet. Ask for a human agent to test the flow.</p> : handoffs.slice(0, 3).map((handoff) => <article className="handoff" key={handoff.handoff_reference}><div><b>{handoff.handoff_reference}</b><span>{handoff.reason}</span><small>{handoff.conversation_summary}</small></div><em>{handoff.status}</em></article>)}</div>
+        <div className="card-heading">
+          <div>
+            <p className="eyebrow">SUPPORT QUEUE</p>
+            <h2>Escalations</h2>
+          </div>
+          <span className="queue-status">{handoffs.filter((h) => h.status === "queued").length} pending · {handoffs.length} total</span>
+        </div>
+        <div className="handoff-list">
+          {handoffs.length === 0 ? (
+            <p className="empty">No support requests queued.</p>
+          ) : (
+            handoffs.slice(0, 3).map((handoff) => (
+              <article className="handoff" key={handoff.handoff_reference}>
+                <div>
+                  <b>{handoff.handoff_reference}</b>
+                  <span>{handoff.reason}</span>
+                </div>
+                <em>{handoff.status}</em>
+              </article>
+            ))
+          )}
+        </div>
       </section>
-      <section className="provider-panel"><div><p className="eyebrow">PROVIDER READINESS</p><h2>What is active now</h2><p>Configuration status only—credentials never leave the backend.</p></div><div className="provider-list">{providers ? Object.entries(providers.providers).map(([name, provider]) => {
-        const browserSpeechFallback = name === "text_to_speech" && provider.provider.toLowerCase().includes("browser");
-        return <article key={name}>
-          <span className={provider.configured && !browserSpeechFallback ? "provider-on" : "provider-off"}>
-            <i className="provider-dot" aria-hidden="true" />
-            {browserSpeechFallback ? "Browser fallback" : provider.configured ? "Configured" : "Fallback"}
-          </span>
-          <b>{browserSpeechFallback ? "Browser speech synthesis" : name.replace(/_/g, " ")}</b>
-          <small>{browserSpeechFallback ? provider.mode : `${provider.provider} · ${provider.mode}`}</small>
-        </article>;
-      }) : <p className="empty">Checking provider configuration…</p>}</div></section>
+
+      <details className="system-health-panel">
+        <summary>System Health &amp; Provider Diagnostics</summary>
+        <div className="provider-list" style={{ marginTop: 14 }}>
+          {providers ? Object.entries(providers.providers).map(([name, provider]) => {
+            const browserSpeechFallback = name === "text_to_speech" && provider.provider.toLowerCase().includes("browser");
+            return (
+              <article key={name}>
+                <span className={provider.configured && !browserSpeechFallback ? "provider-on" : "provider-off"}>
+                  <i className="provider-dot" aria-hidden="true" />
+                  {browserSpeechFallback ? "Browser fallback" : provider.configured ? "Configured" : "Fallback"}
+                </span>
+                <b>{browserSpeechFallback ? "Browser speech synthesis" : name.replace(/_/g, " ")}</b>
+                <small>{browserSpeechFallback ? provider.mode : `${provider.provider} · ${provider.mode}`}</small>
+              </article>
+            );
+          }) : <p className="empty">Checking provider configuration…</p>}
+        </div>
+      </details>
       </main>
     </SidebarLayout>
   );
