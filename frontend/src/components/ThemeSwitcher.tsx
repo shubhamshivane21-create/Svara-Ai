@@ -1,0 +1,48 @@
+import { useEffect, useState } from "react";
+
+export type SvaraTheme = "forest" | "navy" | "light";
+
+const THEMES: { id: SvaraTheme; label: string; swatch: string }[] = [
+  { id: "forest", label: "Forest", swatch: "#285947" },
+  { id: "navy", label: "Midnight", swatch: "#364fc7" },
+  { id: "light", label: "Paper", swatch: "#e8e3d5" },
+];
+
+export function initTheme(): SvaraTheme {
+  const saved = typeof window !== "undefined" ? localStorage.getItem("svara-theme") : null;
+  const theme: SvaraTheme = saved === "navy" || saved === "light" ? saved : "forest";
+  if (typeof document !== "undefined") {
+    document.documentElement.setAttribute("data-theme", theme);
+  }
+  return theme;
+}
+
+export default function ThemeSwitcher({ compact = false }: { compact?: boolean }) {
+  const [theme, setTheme] = useState<SvaraTheme>(() => initTheme());
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("svara-theme", theme);
+  }, [theme]);
+
+  return (
+    <div className={"theme-switcher" + (compact ? " theme-switcher-compact" : "")} role="group" aria-label="Color theme">
+      {!compact && <span className="theme-switcher-label">Theme</span>}
+      <div className="theme-pills">
+        {THEMES.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={"theme-pill" + (theme === item.id ? " active" : "")}
+            onClick={() => setTheme(item.id)}
+            aria-pressed={theme === item.id}
+            title={`Switch to ${item.label} theme`}
+          >
+            <i style={{ background: item.swatch }} aria-hidden="true" />
+            {!compact && <span>{item.label}</span>}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

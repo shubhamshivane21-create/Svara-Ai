@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="svara-bg" x1="5" y1="3" x2="43" y2="46" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#315B4B"/>
+      <stop offset="1" stop-color="#18382F"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="46" height="46" rx="16" fill="url(#svara-bg)"/>
+  <path d="M31.8 15.8c-2-2-4.8-3.2-7.8-3.2-7 0-12.7 5.7-12.7 12.7S17 38 24 38c4.5 0 8.5-2.4 10.8-6" stroke="#F6F2E8" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M27.3 20.1c-1.1-1-2.5-1.5-4-1.5-2.3 0-4.2 1.4-4.2 3.2 0 2 2 2.8 4.7 3.4 3.2.7 5.2 1.7 5.2 4.1 0 2.3-2.2 4-5.2 4-1.8 0-3.6-.7-4.9-2" stroke="#F6F2E8" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M36.2 18.5c1.7 1.7 2.7 4.1 2.7 6.8s-1 5.1-2.7 6.8" stroke="#E9A17E" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="34.4" cy="25.3" r="1.7" fill="#E9A17E"/>
+</svg>
