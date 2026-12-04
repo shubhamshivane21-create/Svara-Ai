@@ -1,12 +1,35 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Appointment, AuthUser, getAppointments, getAuthSession, getHandoffs, getMetrics, getProviderStatus, Handoff, MetricsSummary, ProviderStatus, sendConversationTurn, synthesizeSpeech, transcribeAudio } from "./api";
+import { Appointment, AuthUser, getAppointments, getAuthSession, getHandoffs, getMetrics, getProviderStatus, Handoff, MetricsSummary, ProviderStatus, sendConversationTurn, synthesizeSpeech, wsBase } from "./api";
+import { CheckIcon, MicIcon, MicOffIcon, StopIcon } from "./components/Icons";
 import SidebarLayout from "./components/SidebarLayout";
 import AccessPage from "./pages/AccessPage";
 import DashboardPage from "./pages/DashboardPage";
 import LandingPage from "./pages/LandingPage";
 
-type VoiceState = "idle" | "listening" | "transcribing" | "review" | "processing" | "speaking" | "error" | "text_fallback";
+type VoiceState = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "interrupted" | "error";
 type Message = { role: "customer" | "assistant"; text: string };
+
+function downsampleTo16kPcm(input: Float32Array, inputSampleRate: number): ArrayBuffer {
+  const targetRate = 16000;
+  const ratio = inputSampleRate / targetRate;
+  const outputLength = Math.max(1, Math.floor(input.length / ratio));
+  const buffer = new ArrayBuffer(outputLength * 2);
+  const view = new DataView(buffer);
+  for (let i = 0; i < outputLength; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(input.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j < end; j++) {
+      sum += input[j];
+      count++;
+    }
+    const sample = count > 0 ? sum / count : input[start] || 0;
+    const clamped = Math.max(-1, Math.min(1, sample));
+    view.setInt16(i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+  }
+  return buffer;
+}
 
 const starter: Message = {
   role: "assistant",
@@ -71,21 +94,40 @@ function ReceptionistDemo() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
-  const [transcriptConfidence, setTranscriptConfidence] = useState<number | null>(null);
-  const [speechRate, setSpeechRate] = useState(0.9);
-  const [speechVolume, setSpeechVolume] = useState(0.8);
+  const [speechRate, setSpeechRate] = useState(0.95);
+  const [speechVolume, setSpeechVolume] = useState(0.9);
   const [selectedVoice, setSelectedVoice] = useState("");
   const [browserVoices, setBrowserVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [language, setLanguage] = useState("en-IN");
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState("");
+  const [audioLevel, setAudioLevel] = useState(0);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [csrfToken, setCsrfToken] = useState("");
   const elevenLabsAudioRef = useRef<HTMLAudioElement | null>(null);
   const elevenLabsAudioUrlRef = useRef<string | null>(null);
   const speechRequestIdRef = useRef(0);
-  const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const recordingSessionRef = useRef(0);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const mutedRef = useRef(false);
+  const voiceActiveRef = useRef(false);
+  const voiceStateRef = useRef<VoiceState>("idle");
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
+  useEffect(() => {
+    voiceActiveRef.current = voiceActive;
+  }, [voiceActive]);
+
+  useEffect(() => {
+    voiceStateRef.current = voiceState;
+  }, [voiceState]);
 
   const stopSpeech = () => {
     speechRequestIdRef.current += 1;
@@ -95,6 +137,33 @@ function ReceptionistDemo() {
     elevenLabsAudioUrlRef.current = null;
   };
 
+  const playAudioBlob = async (audioBlob: Blob) => {
+    stopSpeech();
+    const requestId = speechRequestIdRef.current;
+    const audioUrl = URL.createObjectURL(audioBlob);
+    const audio = new Audio(audioUrl);
+    elevenLabsAudioRef.current = audio;
+    elevenLabsAudioUrlRef.current = audioUrl;
+    audio.playbackRate = speechRate;
+    audio.volume = speechVolume;
+    audio.onended = () => {
+      if (requestId !== speechRequestIdRef.current) return;
+      stopAudio(audio, audioUrl);
+      elevenLabsAudioRef.current = null;
+      elevenLabsAudioUrlRef.current = null;
+      setVoiceState(voiceActiveRef.current ? "listening" : "idle");
+    };
+    audio.onerror = () => {
+      if (requestId !== speechRequestIdRef.current) return;
+      stopAudio(audio, audioUrl);
+      elevenLabsAudioRef.current = null;
+      elevenLabsAudioUrlRef.current = null;
+      setVoiceState(voiceActiveRef.current ? "listening" : "error");
+    };
+    await audio.play();
+    if (requestId === speechRequestIdRef.current) setVoiceState("speaking");
+  };
+
   const speakReply = async (
     text: string,
     providerState: ProviderStatus | null = providers,
@@ -102,53 +171,31 @@ function ReceptionistDemo() {
   ) => {
     stopSpeech();
     const requestId = speechRequestIdRef.current;
+    const finishState = () => setVoiceState(voiceActiveRef.current ? "listening" : "idle");
     if (preferBrowser) {
-      speak(text, setVoiceState, setError, speechRate, speechVolume, selectedVoice, browserVoices);
+      speak(text, (st) => setVoiceState(st === "idle" && voiceActiveRef.current ? "listening" : st), setError, speechRate, speechVolume, selectedVoice, browserVoices);
       return;
     }
     const textToSpeech = providerState?.providers.text_to_speech;
     if (textToSpeech?.provider === "elevenlabs" && textToSpeech.configured) {
       try {
-        setVoiceState("processing");
+        setVoiceState("thinking");
         const audioBlob = await synthesizeSpeech(text);
         if (requestId !== speechRequestIdRef.current) return;
-        const audioUrl = URL.createObjectURL(audioBlob);
-        const audio = new Audio(audioUrl);
-        elevenLabsAudioRef.current = audio;
-        elevenLabsAudioUrlRef.current = audioUrl;
-        audio.playbackRate = speechRate;
-        audio.volume = speechVolume;
-        audio.onended = () => {
-          if (requestId !== speechRequestIdRef.current) return;
-          stopAudio(audio, audioUrl);
-          elevenLabsAudioRef.current = null;
-          elevenLabsAudioUrlRef.current = null;
-          setVoiceState("idle");
-        };
-        audio.onerror = () => {
-          if (requestId !== speechRequestIdRef.current) return;
-          stopAudio(audio, audioUrl);
-          elevenLabsAudioRef.current = null;
-          elevenLabsAudioUrlRef.current = null;
-          setVoiceState("error");
-          setError("ElevenLabs audio playback failed. The reply is still available as text.");
-        };
-        await audio.play();
-        if (requestId === speechRequestIdRef.current) setVoiceState("speaking");
+        await playAudioBlob(audioBlob);
       } catch (playbackError) {
         if (requestId !== speechRequestIdRef.current) return;
         stopAudio(elevenLabsAudioRef.current, elevenLabsAudioUrlRef.current);
         elevenLabsAudioRef.current = null;
         elevenLabsAudioUrlRef.current = null;
-        const message = playbackError instanceof Error
-          ? playbackError.message
-          : "Server speech generation failed.";
-        setError(`${message} Select “Speak reply” to play it with your browser voice.`);
-        speak(text, setVoiceState, setError, speechRate, speechVolume, selectedVoice, browserVoices);
+        const message = playbackError instanceof Error ? playbackError.message : "Server speech generation failed.";
+        setError(`${message} Using browser speech fallback.`);
+        speak(text, (st) => setVoiceState(st === "idle" && voiceActiveRef.current ? "listening" : st), setError, speechRate, speechVolume, selectedVoice, browserVoices);
       }
       return;
     }
-    speak(text, setVoiceState, setError, speechRate, speechVolume, selectedVoice, browserVoices);
+    speak(text, (st) => setVoiceState(st === "idle" && voiceActiveRef.current ? "listening" : st), setError, speechRate, speechVolume, selectedVoice, browserVoices);
+    void finishState;
   };
 
   const refreshAppointments = async () => {
@@ -169,18 +216,57 @@ function ReceptionistDemo() {
     }
   };
 
+  const stopVoiceSession = () => {
+    stopSpeech();
+    if (processorRef.current) {
+      processorRef.current.disconnect();
+      processorRef.current.onaudioprocess = null;
+      processorRef.current = null;
+    }
+    if (audioContextRef.current) {
+      void audioContextRef.current.close();
+      audioContextRef.current = null;
+    }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (wsRef.current) {
+      wsRef.current.onclose = null;
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    setVoiceActive(false);
+    setMuted(false);
+    setInterimTranscript("");
+    setAudioLevel(0);
+    setVoiceState("idle");
+  };
+
+  const interruptAssistant = () => {
+    stopSpeech();
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "barge_in" }));
+    }
+    setVoiceState(voiceActiveRef.current ? "interrupted" : "idle");
+    if (voiceActiveRef.current) {
+      window.setTimeout(() => {
+        if (voiceActiveRef.current && voiceStateRef.current === "interrupted") {
+          setVoiceState("listening");
+        }
+      }, 450);
+    }
+  };
+
   const resetConversation = () => {
     stopSpeech();
-    recordingSessionRef.current += 1;
-    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    recorderRef.current = null;
-    streamRef.current = null;
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "reset" }));
+    }
     setConversationId(null);
     setMessages([starter]);
     setInput("");
+    setInterimTranscript("");
     setError(null);
-    setVoiceState("idle");
+    setVoiceState(voiceActiveRef.current ? "listening" : "idle");
   };
 
   useEffect(() => {
@@ -195,10 +281,7 @@ function ReceptionistDemo() {
     loadVoices();
     window.speechSynthesis?.addEventListener("voiceschanged", loadVoices);
     return () => {
-      recordingSessionRef.current += 1;
-      if (recorderRef.current?.state === "recording") recorderRef.current.stop();
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      stopSpeech();
+      stopVoiceSession();
       window.speechSynthesis?.removeEventListener("voiceschanged", loadVoices);
     };
   }, []);
@@ -207,16 +290,16 @@ function ReceptionistDemo() {
     const container = messagesContainerRef.current;
     if (!container) return;
     container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
-  }, [messages, voiceState]);
+  }, [messages, voiceState, interimTranscript]);
 
   const submitTurn = async (rawMessage: string) => {
     const message = rawMessage.trim();
-    if (!message || voiceState === "processing") return;
+    if (!message || voiceState === "thinking") return;
     stopSpeech();
     setError(null);
     setMessages((current) => [...current, { role: "customer", text: message }]);
     setInput("");
-    setVoiceState("processing");
+    setVoiceState("thinking");
     try {
       const reply = await sendConversationTurn(message, conversationId);
       setConversationId(reply.conversation_id);
@@ -235,107 +318,144 @@ function ReceptionistDemo() {
     void submitTurn(input);
   };
 
-  const beginListening = async () => {
-    stopSpeech();
-    if (voiceState === "listening") {
-      setVoiceState("transcribing");
-      recorderRef.current?.stop();
+  const toggleVoiceSession = async () => {
+    if (voiceActive) {
+      stopVoiceSession();
       return;
     }
-    if (voiceState === "processing" || voiceState === "transcribing") return;
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setVoiceState("text_fallback");
-      setError("Microphone recording is unavailable in this browser. Use the text box below.");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setVoiceState("error");
+      setError("Microphone access is unavailable in this browser. Use the text box below.");
       return;
     }
-    const session = ++recordingSessionRef.current;
     setError(null);
-    setInput("");
-    setTranscriptConfidence(null);
+    setInterimTranscript("");
+    setVoiceState("connecting");
+
     try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
-      if (session !== recordingSessionRef.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      const supportedTypes = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
-      const mimeType = supportedTypes.find((type) => MediaRecorder.isTypeSupported(type));
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       streamRef.current = stream;
-      recorderRef.current = recorder;
-      audioChunksRef.current = [];
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) audioChunksRef.current.push(event.data);
+
+      const params = new URLSearchParams({ language });
+      if (conversationId) params.set("conversation_id", conversationId);
+      const ws = new WebSocket(`${wsBase}/ws/voice?${params.toString()}`);
+      ws.binaryType = "arraybuffer";
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setVoiceActive(true);
+        setVoiceState("listening");
+        const audioContext = new AudioContext();
+        audioContextRef.current = audioContext;
+        const source = audioContext.createMediaStreamSource(stream);
+        const processor = audioContext.createScriptProcessor(4096, 1, 1);
+        processorRef.current = processor;
+
+        processor.onaudioprocess = (event) => {
+          const channel = event.inputBuffer.getChannelData(0);
+          let sum = 0;
+          for (let i = 0; i < channel.length; i++) sum += channel[i] * channel[i];
+          const rms = Math.sqrt(sum / channel.length);
+          const normalizedLevel = mutedRef.current ? 0 : Math.min(1, rms * 8);
+          setAudioLevel(normalizedLevel);
+
+          // Client-side barge-in when user speaks clearly while AI is speaking
+          if (!mutedRef.current && voiceStateRef.current === "speaking" && rms > 0.045) {
+            interruptAssistant();
+          }
+          if (!mutedRef.current && ws.readyState === WebSocket.OPEN) {
+            ws.send(downsampleTo16kPcm(channel, audioContext.sampleRate));
+          }
+        };
+
+        source.connect(processor);
+        processor.connect(audioContext.destination);
       };
-      recorder.onerror = () => {
-        stream.getTracks().forEach((track) => track.stop());
-        if (session === recordingSessionRef.current) {
-          recordingSessionRef.current += 1;
-          setVoiceState("text_fallback");
-          setError("Microphone recording failed. Use the text box below.");
-        }
-      };
-      recorder.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
-        if (session !== recordingSessionRef.current) return;
-        const recording = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
-        if (!recording.size) {
-          setVoiceState("text_fallback");
-          setError("No audio was recorded. Tap to speak and try again.");
-          return;
-        }
-        setVoiceState("transcribing");
-        void transcribeAudio(recording)
-          .then((result) => {
-            if (session !== recordingSessionRef.current) return;
-            if (!result.transcript.trim()) {
-              setVoiceState("text_fallback");
-              setError("No clear speech was detected. Please try again or use text input.");
-              return;
+
+      ws.onmessage = async (event) => {
+        try {
+          const data = JSON.parse(event.data as string);
+          if (data.type === "speech_started") {
+            if (voiceStateRef.current === "speaking") {
+              stopSpeech();
+              setVoiceState("interrupted");
             }
-            setTranscriptConfidence(result.confidence ?? null);
-            setInput(result.transcript);
-            setVoiceState("review");
-          })
-          .catch((transcriptionError) => {
-            if (session !== recordingSessionRef.current) return;
-            setVoiceState("text_fallback");
-            setError(transcriptionError instanceof Error
-              ? transcriptionError.message
-              : "Speech transcription failed. Use the text box below.");
-          });
+          } else if (data.type === "state") {
+            if (data.state === "thinking") setVoiceState("thinking");
+            else if (data.state === "listening" && voiceStateRef.current !== "speaking") setVoiceState("listening");
+          } else if (data.type === "transcript") {
+            if (data.is_final) {
+              setInterimTranscript("");
+              setMessages((current) => [...current, { role: "customer", text: data.text }]);
+            } else {
+              setInterimTranscript(data.text);
+            }
+          } else if (data.type === "assistant_text") {
+            if (data.conversation_id) setConversationId(data.conversation_id);
+            setMessages((current) => [...current, { role: "assistant", text: data.text }]);
+            void refreshAppointments();
+          } else if (data.type === "audio") {
+            const binary = atob(data.data as string);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            const blob = new Blob([bytes], { type: data.mime || "audio/mpeg" });
+            await playAudioBlob(blob);
+          } else if (data.type === "speak_browser") {
+            speak(
+              data.text,
+              (st) => setVoiceState(st === "idle" && voiceActiveRef.current ? "listening" : st),
+              setError,
+              speechRate,
+              speechVolume,
+              selectedVoice,
+              browserVoices,
+            );
+          } else if (data.type === "error") {
+            setError(data.detail || "Real-time voice encountered an error.");
+          }
+        } catch {
+          // Ignore malformed control frames
+        }
       };
-      recorder.start();
-      setVoiceState("listening");
+
+      ws.onerror = () => {
+        setError("Real-time voice WebSocket failed to connect. Use text input or try again.");
+      };
+
+      ws.onclose = () => {
+        if (voiceActiveRef.current) {
+          stopVoiceSession();
+        }
+      };
     } catch (microphoneError) {
-      if (session !== recordingSessionRef.current) return;
       const name = microphoneError instanceof DOMException ? microphoneError.name : "";
-      setVoiceState("text_fallback");
-      setError(name === "NotAllowedError" || name === "SecurityError"
-        ? "Microphone permission was denied. Allow microphone access or use the text box below."
-        : name === "NotFoundError"
-          ? "No microphone was found. Connect a microphone or use the text box below."
-          : "The microphone could not start. Check browser permissions or use the text box below.");
+      setVoiceState("error");
+      setError(
+        name === "NotAllowedError" || name === "SecurityError"
+          ? "Microphone permission was denied. Allow microphone access or use the text box below."
+          : name === "NotFoundError"
+            ? "No microphone was found. Connect a microphone or use the text box below."
+            : "Could not start the microphone. Check browser permissions or use the text box below.",
+      );
     }
   };
 
-  const stateLabel = {
+  const stateLabel: Record<VoiceState, string> = {
     idle: "Ready",
-    listening: "Listening",
-    transcribing: "Transcribing",
-    review: "Review transcript",
-    processing: "Thinking",
+    connecting: "Connecting",
+    listening: muted ? "Muted" : "Listening",
+    thinking: "Thinking",
     speaking: "Speaking",
+    interrupted: "Interrupted",
     error: "Needs attention",
-    text_fallback: "Text mode",
-  }[voiceState];
+  };
   const textToSpeech = providers?.providers.text_to_speech;
   const elevenLabsActive = textToSpeech?.provider === "elevenlabs" && textToSpeech.configured;
   const latestAssistantReply = [...messages].reverse().find((message) => message.role === "assistant")?.text;
@@ -359,24 +479,19 @@ function ReceptionistDemo() {
         <header className="topbar">
           <div>
             <p className="eyebrow">SVARA SERVICE STUDIO</p>
-            <h1>Understand. Respond. Take action.</h1>
+            <h1>AI Voice Receptionist</h1>
           </div>
           <span className={"connection " + (backendOnline === false ? "connection-offline" : "")}>
             <i /> {backendOnline === null ? "Connecting" : backendOnline ? "Live backend" : "Backend offline"}
           </span>
         </header>
 
-      <section className="product-hero">
-        <div><p className="eyebrow">RELIABLE · CONVERSATIONAL · VERIFIED</p><h2>Your front desk, reimagined for voice.</h2><p>Grounded answers and backend-confirmed appointment actions in one live console.</p></div>
-        <div className="safety-proof"><span>SAFETY LAYER</span><strong>Confirmation-first actions</strong><small>Appointment changes require identity verification and explicit confirmation.</small></div>
-      </section>
-
-      <section className="quick-actions" aria-label="Start a task">
-        <button onClick={() => void submitTurn("I want to book an appointment")}>01 <b>Book appointment</b><small>Find and confirm a slot</small></button>
-        <button onClick={() => void submitTurn("I want to book an appointment and check availability")}>02 <b>Check availability</b><small>See real available times</small></button>
-        <button onClick={() => void submitTurn("I want to reschedule my appointment")}>03 <b>Manage booking</b><small>Verify before any change</small></button>
-        <button onClick={() => void submitTurn("I need a human agent")}>04 <b>Human handoff</b><small>Save a support request</small></button>
-      </section>
+        <section className="quick-actions-compact" aria-label="Quick actions">
+          <button type="button" onClick={() => void submitTurn("I want to book an appointment")}>Book appointment</button>
+          <button type="button" onClick={() => void submitTurn("I want to check availability")}>Check availability</button>
+          <button type="button" onClick={() => void submitTurn("I want to reschedule my appointment")}>Manage booking</button>
+          <button type="button" onClick={() => void submitTurn("I need a human agent")}>Human handoff</button>
+        </section>
 
       <section className="grid">
         <section className="assistant-card" id="receptionist" aria-label="SVARA AI receptionist">
@@ -386,20 +501,80 @@ function ReceptionistDemo() {
               <h2>Talk to SVARA</h2>
             </div>
             <div className="heading-actions">
-              <span className={"state state-" + voiceState}>{stateLabel}</span>
-              {latestAssistantReply && <button className="quiet-button" type="button"
-                onClick={() => {
-                  if (voiceState === "speaking") {
-                    stopSpeech();
-                    setVoiceState("idle");
-                  } else {
-                    void speakReply(latestAssistantReply, providers);
-                  }
-                }}
-                disabled={voiceState === "processing" || voiceState === "listening" || voiceState === "transcribing"}>
-                {voiceState === "speaking" ? "Stop voice" : "Speak reply"}
-              </button>}
+              <select
+                className="voice-lang-select"
+                value={language}
+                onChange={(event) => setLanguage(event.target.value)}
+                disabled={voiceActive}
+                aria-label="Voice language"
+              >
+                <option value="en-IN">English (IN)</option>
+                <option value="hi-IN">Hindi</option>
+                <option value="mr-IN">Marathi</option>
+              </select>
+              <span className={"state state-" + voiceState}>{stateLabel[voiceState]}</span>
+              {latestAssistantReply && (
+                <button
+                  className="quiet-button"
+                  type="button"
+                  onClick={() => {
+                    if (voiceState === "speaking") {
+                      interruptAssistant();
+                    } else {
+                      void speakReply(latestAssistantReply, providers);
+                    }
+                  }}
+                  disabled={voiceState === "thinking" || voiceState === "connecting"}
+                >
+                  {voiceState === "speaking" ? "Interrupt AI" : "Speak reply"}
+                </button>
+              )}
               <button className="quiet-button" type="button" onClick={resetConversation}>New</button>
+            </div>
+          </div>
+
+          <div className="voice-orb-stage">
+            <button
+              type="button"
+              className={"voice-orb voice-orb-" + voiceState}
+              onClick={() => void toggleVoiceSession()}
+              disabled={voiceState === "connecting"}
+              style={{ "--orb-level": audioLevel } as React.CSSProperties}
+            >
+              <span className="voice-orb-ring" aria-hidden="true" />
+              <span className="voice-orb-core">
+                {voiceActive ? <><StopIcon /> End Voice</> : voiceState === "connecting" ? "Connecting…" : <><MicIcon /> Start Voice</>}
+              </span>
+            </button>
+            <div className="voice-stage-meta">
+              <div className="waveform-bars" aria-hidden="true">
+                {[0.4, 0.75, 1, 0.85, 0.55, 0.9, 0.6].map((mult, idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      height: `${Math.max(18, Math.round((voiceActive ? (0.2 + audioLevel * 0.8) : 0.15) * mult * 100))}%`,
+                    }}
+                  />
+                ))}
+              </div>
+              <div className="voice-stage-controls">
+                {voiceActive && (
+                  <button
+                    type="button"
+                    className="quiet-button icon-inline-button"
+                    onClick={() => setMuted((m) => !m)}
+                  >
+                    {muted ? <><MicIcon width={15} height={15} /> Unmute mic</> : <><MicOffIcon width={15} height={15} /> Mute mic</>}
+                  </button>
+                )}
+                <span className="voice-live-caption" aria-live="polite">
+                  {interimTranscript
+                    ? `Hearing: “${interimTranscript}”`
+                    : voiceActive
+                      ? "Continuous listening active — speak naturally or interrupt anytime."
+                      : "Click Start Voice for hands-free streaming conversation."}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -412,29 +587,12 @@ function ReceptionistDemo() {
             ))}
           </div>
 
-          <button className={"mic " + (voiceState === "listening" ? "active" : "")}
-            onClick={() => void beginListening()} disabled={voiceState === "processing" || voiceState === "transcribing"} type="button">
-            <span className="mic-icon">〰 ● 〰</span>
-            {voiceState === "listening" ? "Stop recording" : voiceState === "transcribing" ? "Transcribing…" : voiceState === "review" ? "Try again" : "Tap to speak"}
-          </button>
-
-          {voiceState === "review" && (
-            <div className="transcript-review" role="status">
-              <b>Review the recognized words before sending</b>
-              <span>{transcriptConfidence !== null && transcriptConfidence < 0.55
-                ? "This transcript may be uncertain. Edit it below or try recording again."
-                : transcriptConfidence === null
-                  ? "The current backend does not provide a confidence score. Double-check names, dates, and times."
-                  : "You can edit the transcript below, or record again."}</span>
-            </div>
-          )}
-
           <form className="composer" onSubmit={submitText}>
-            <label htmlFor="message">{voiceState === "review" ? "Edit transcript" : "Type a message"}</label>
+            <label htmlFor="message">Type a message</label>
             <div>
               <textarea
                 id="message"
-                rows={voiceState === "review" ? 3 : 2}
+                rows={2}
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={(event) => {
@@ -444,9 +602,9 @@ function ReceptionistDemo() {
                   }
                 }}
                 placeholder="Ask about hours, or say you want to book… (Press Enter to send)"
-                disabled={voiceState === "processing" || voiceState === "listening" || voiceState === "transcribing"}
+                disabled={voiceState === "thinking"}
               />
-              <button type="submit" disabled={!input.trim() || voiceState === "processing" || voiceState === "listening" || voiceState === "transcribing"}>Send</button>
+              <button type="submit" disabled={!input.trim() || voiceState === "thinking"}>Send</button>
             </div>
           </form>
           {error && <p className="notice">{error}</p>}
@@ -499,7 +657,11 @@ function ReceptionistDemo() {
             ))}
           </div>
           <div className="metrics-strip"><span><b>{appointments.filter((item) => item.status === "booked").length}</b> active bookings</span><span><b>{metrics?.p95_turn_latency_ms ?? "—"}{metrics?.p95_turn_latency_ms ? "ms" : ""}</b> P95 latency</span></div>
-          <div className="trust-list"><span>✓ SQLite-backed records</span><span>✓ Identity checks before changes</span><span>✓ MCP-ready tools</span></div>
+          <div className="trust-list">
+            <span><CheckIcon /> SQLite-backed records</span>
+            <span><CheckIcon /> Identity checks before changes</span>
+            <span><CheckIcon /> MCP-ready tools</span>
+          </div>
           <p className="dashboard-note">These records are loaded from SQLite. The dashboard refreshes after every conversation turn.</p>
         </aside>
       </section>
@@ -511,12 +673,14 @@ function ReceptionistDemo() {
       <section className="provider-panel"><div><p className="eyebrow">PROVIDER READINESS</p><h2>What is active now</h2><p>Configuration status only—credentials never leave the backend.</p></div><div className="provider-list">{providers ? Object.entries(providers.providers).map(([name, provider]) => {
         const browserSpeechFallback = name === "text_to_speech" && provider.provider.toLowerCase().includes("browser");
         return <article key={name}>
-          <span className={provider.configured && !browserSpeechFallback ? "provider-on" : "provider-off"}>{browserSpeechFallback ? "○ Browser fallback" : provider.configured ? "● Configured" : "○ Fallback"}</span>
+          <span className={provider.configured && !browserSpeechFallback ? "provider-on" : "provider-off"}>
+            <i className="provider-dot" aria-hidden="true" />
+            {browserSpeechFallback ? "Browser fallback" : provider.configured ? "Configured" : "Fallback"}
+          </span>
           <b>{browserSpeechFallback ? "Browser speech synthesis" : name.replace(/_/g, " ")}</b>
           <small>{browserSpeechFallback ? provider.mode : `${provider.provider} · ${provider.mode}`}</small>
         </article>;
       }) : <p className="empty">Checking provider configuration…</p>}</div></section>
-      <section className="capability-banner"><div><p className="eyebrow">PRODUCTION RELIABILITY</p><h2>Reliable by design.</h2></div><p>Grounded FAQ retrieval <b>•</b> confirmation gates <b>•</b> conflict-safe scheduling <b>•</b> support escalation <b>•</b> latency monitoring</p></section>
       </main>
     </SidebarLayout>
   );

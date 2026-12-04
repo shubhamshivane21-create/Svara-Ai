@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from time import perf_counter
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,14 +9,16 @@ from fastapi.responses import JSONResponse
 
 from .agent.conversation import process_turn
 from .agent.handoff import list_handoffs
-from .agent.knowledge import search_knowledge_base
+from .agent.knowledge import list_knowledge_documents, save_uploaded_document, search_knowledge_base
+from .agent.realtime_voice import handle_voice_websocket
 from .agent.speech import ensure_shared_voice, synthesize_speech, transcribe_audio
+from .agent.telephony import build_twilio_stream_twiml, handle_twilio_media_stream
 from .config import get_settings, provider_status
 from .database import Database
 from .dependencies import database, get_database
 from .schemas import (AvailabilityRequest, BookingRequest, CancellationRequest, ConversationTurnRequest,
-                      ConversationTurnResponse, KnowledgeSearchRequest, RescheduleRequest, SpeechSynthesisRequest,
-                      VerificationRequest)
+                      ConversationTurnResponse, KnowledgeDocumentUploadRequest, KnowledgeSearchRequest,
+                      RescheduleRequest, SpeechSynthesisRequest, VerificationRequest)
 from .services import (BusinessRuleError, NotFoundOrUnauthorizedError, book_appointment, cancel_appointment,
                        check_availability, list_appointments, reschedule_appointment, seed_demo_data, verify_customer)
 from .metrics import elapsed_ms, metrics_summary, record_event
@@ -64,6 +66,21 @@ def bad_request(error: ValueError) -> HTTPException:
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "service": "SVARA Appointment API"}
+
+
+@app.websocket("/ws/voice")
+async def realtime_voice_socket(websocket: WebSocket) -> None:
+    await handle_voice_websocket(websocket, database)
+
+
+@app.post("/telephony/twilio/voice")
+async def twilio_inbound_voice(request: Request) -> Response:
+    return build_twilio_stream_twiml(request)
+
+
+@app.websocket("/ws/telephony/twilio")
+async def twilio_media_stream(websocket: WebSocket) -> None:
+    await handle_twilio_media_stream(websocket, database)
 
 
 @app.get("/providers/status")
@@ -170,6 +187,19 @@ def conversation_turn(request: ConversationTurnRequest, db: Database = Depends(g
 def knowledge_search(request: KnowledgeSearchRequest) -> dict:
     results = search_knowledge_base(request.query)
     return {"results": [{"source_id": item.source_id, "content": item.content, "score": item.score} for item in results]}
+
+
+@app.get("/knowledge/documents")
+def knowledge_documents() -> dict:
+    return {"documents": list_knowledge_documents()}
+
+
+@app.post("/knowledge/documents", status_code=status.HTTP_201_CREATED)
+def upload_knowledge_document(request: KnowledgeDocumentUploadRequest) -> dict:
+    try:
+        return save_uploaded_document(request.filename, request.content)
+    except ValueError as error:
+        raise bad_request(error)
 
 
 @app.get("/appointments")

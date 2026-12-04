@@ -4,6 +4,7 @@
 *.db
 *.db-journal
 *.bak
+knowledge/uploads/
 *.sqlite
 *.sqlite3
 __pycache__/

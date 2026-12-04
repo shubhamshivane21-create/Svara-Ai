@@ -36,6 +36,7 @@ export type AuthResult = { user: AuthUser; csrf_token: string };
 
 const localHost = window.location.hostname === "localhost" ? "localhost" : "127.0.0.1";
 const apiBase = import.meta.env.VITE_API_BASE_URL || `${window.location.protocol}//${localHost}:8000`;
+export const wsBase = apiBase.replace(/^http/, "ws");
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response;
@@ -174,3 +175,53 @@ export function getHealth() {
 }
 export async function getHandoffs() { return (await request<{ handoffs: Handoff[] }>("/handoffs")).handoffs; }
 export function getProviderStatus() { return request<ProviderStatus>("/providers/status"); }
+
+export function bookAppointmentApi(payload: {
+  customer_name: string;
+  phone: string;
+  service: string;
+  appointment_date: string;
+  appointment_time: string;
+}) {
+  const key = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `ui-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return request<{ booking_reference: string; status: string }>("/appointments", {
+    method: "POST",
+    body: JSON.stringify({ ...payload, explicit_confirmation: true, idempotency_key: key }),
+  });
+}
+
+export function rescheduleAppointmentApi(payload: {
+  booking_reference: string;
+  phone: string;
+  new_date: string;
+  new_time: string;
+}) {
+  return request<{ booking_reference: string; appointment_date: string; appointment_time: string; status: string }>("/appointments/reschedule", {
+    method: "POST",
+    body: JSON.stringify({ ...payload, explicit_confirmation: true }),
+  });
+}
+
+export function cancelAppointmentApi(payload: {
+  booking_reference: string;
+  phone: string;
+}) {
+  return request<{ booking_reference: string; status: string }>("/appointments/cancel", {
+    method: "POST",
+    body: JSON.stringify({ ...payload, explicit_confirmation: true }),
+  });
+}
+
+export type KnowledgeDocument = { filename: string; chunks: number; builtin: boolean };
+
+export async function getKnowledgeDocuments(): Promise<KnowledgeDocument[]> {
+  const res = await request<{ documents: KnowledgeDocument[] }>("/knowledge/documents");
+  return res.documents;
+}
+
+export function uploadKnowledgeDocument(filename: string, content: string) {
+  return request<KnowledgeDocument>("/knowledge/documents", {
+    method: "POST",
+    body: JSON.stringify({ filename, content }),
+  });
+}

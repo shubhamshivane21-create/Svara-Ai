@@ -1,6 +1,7 @@
 import { ReactNode, useState } from "react";
 import { AuthUser, logout } from "../api";
 import Brand from "../Brand";
+import { CalendarIcon, ChartIcon, HomeIcon, MenuIcon, MicIcon, SupportIcon } from "./Icons";
 import ThemeSwitcher from "./ThemeSwitcher";
 
 type SidebarLayoutProps = {
@@ -12,11 +13,11 @@ type SidebarLayoutProps = {
 };
 
 const NAV_ITEMS = [
-  { id: "receptionist", label: "Voice Receptionist", href: "/demo", icon: "🎙" },
-  { id: "appointments", label: "Appointments", href: "/demo#appointments", icon: "📅" },
-  { id: "support", label: "Support Queue", href: "/demo#support", icon: "🛟" },
-  { id: "dashboard", label: "Analytics & Overview", href: "/dashboard", icon: "📊" },
-  { id: "home", label: "Home", href: "/", icon: "⌂" },
+  { id: "receptionist", label: "Voice Receptionist", href: "/demo", Icon: MicIcon },
+  { id: "appointments", label: "Appointments", href: "/demo#appointments", Icon: CalendarIcon },
+  { id: "support", label: "Support Queue", href: "/demo#support", Icon: SupportIcon },
+  { id: "dashboard", label: "Analytics & Overview", href: "/dashboard", Icon: ChartIcon },
+  { id: "home", label: "Home", href: "/", Icon: HomeIcon },
 ];
 
 export default function SidebarLayout({
@@ -26,7 +27,7 @@ export default function SidebarLayout({
   headerRight,
   children,
 }: SidebarLayoutProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const isVisuallyCollapsed = collapsed && !hovered;
@@ -86,7 +87,7 @@ export default function SidebarLayout({
                 onClick={() => setMobileOpen(false)}
                 title={item.label}
               >
-                <span className="sidebar-link-icon" aria-hidden="true">{item.icon}</span>
+                <span className="sidebar-link-icon" aria-hidden="true"><item.Icon /></span>
                 <span className="sidebar-link-label">{item.label}</span>
               </a>
             );
@@ -137,7 +138,8 @@ export default function SidebarLayout({
             onClick={() => setMobileOpen(true)}
             aria-label="Open navigation menu"
           >
-            ☰ Menu
+            <MenuIcon />
+            <span>Menu</span>
           </button>
           <Brand />
           <div className="mobile-bar-right">{headerRight}</div>

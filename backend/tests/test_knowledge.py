@@ -35,3 +35,32 @@ def test_in_knowledge_base_questions_are_grounded_in_the_right_section(question,
     answer = grounded_answer(question)
     assert answer is not None
     assert answer["sources"][0]["id"] == source
+
+
+def test_uploaded_knowledge_document_is_indexed_and_searchable(tmp_path, monkeypatch):
+    import app.agent.knowledge as kb
+
+    monkeypatch.setattr(kb, "UPLOADS_DIR", tmp_path)
+    saved = kb.save_uploaded_document(
+        "holiday_hours.md",
+        "## Holiday Schedule\n\nThe studio is closed on Republic Day and Diwali.",
+    )
+    assert saved["filename"] == "holiday_hours.md"
+    assert saved["chunks"] == 1
+
+    answer = grounded_answer("Are you open on Diwali?")
+    assert answer is not None
+    assert "Republic Day and Diwali" in answer["answer"]
+    assert answer["sources"][0]["id"] == "holiday_hours:holiday-schedule"
+
+
+def test_twilio_twiml_endpoint_returns_stream_xml():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app) as client:
+        response = client.post("/telephony/twilio/voice")
+    assert response.status_code == 200
+    assert "application/xml" in response.headers["content-type"]
+    assert "<Stream" in response.text
+    assert "/ws/telephony/twilio" in response.text

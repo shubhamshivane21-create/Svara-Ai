@@ -9,7 +9,7 @@ from ..services import (BusinessRuleError, NotFoundOrUnauthorizedError, book_app
                          verify_customer, TIMEZONE)
 from .handoff import request_handoff
 from .knowledge import grounded_answer
-from .provider import classify_intent
+from .provider import classify_intent, extract_natural_fields
 
 CONFIRMATIONS = {"yes", "yes please", "confirm", "confirmed", "i confirm", "i confirm it"}
 PATTERNS = {
@@ -21,10 +21,12 @@ PATTERNS = {
     "booking_reference": re.compile(r"(?:reference|booking)\s*(?:is)?\s*[:=]?\s*(SVR-[A-Z0-9]+)", re.I),
 }
 LABELS = {
-    "customer_name": "your name", "phone": "your registered phone number",
-    "service": "the service (consultation, device_diagnostic, or express_repair)",
-    "appointment_date": "the date (YYYY-MM-DD)", "appointment_time": "the time (HH:MM)",
-    "booking_reference": "your booking reference",
+    "customer_name": "Of course—may I know your name?",
+    "phone": "Could you share your registered phone number?",
+    "service": "Which service would you like—consultation, device diagnostic, or express repair?",
+    "appointment_date": "Which date works best for you (for example, tomorrow or YYYY-MM-DD)?",
+    "appointment_time": "What time between 10:00 AM and 6:00 PM would you prefer?",
+    "booking_reference": "Could you share your booking reference (such as SVR-DEMO01)?",
 }
 
 
@@ -65,12 +67,24 @@ def _reply(database: Database, identifier: str, state: str, context: dict, respo
 
 
 def _details(message: str) -> dict:
-    found = {}
+    today = datetime.now(TIMEZONE).date()
+    found: dict[str, str] = {}
     for key, pattern in PATTERNS.items():
         matched = pattern.search(message)
         if matched:
             value = matched.group(1).strip()
             found[key] = value.upper() if key == "booking_reference" else value
+    if "appointment_time" not in found:
+        ampm = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", message, re.I)
+        if ampm:
+            hour = int(ampm.group(1))
+            minute = int(ampm.group(2) or "0")
+            meridiem = ampm.group(3).lower()
+            if meridiem == "pm" and hour != 12:
+                hour += 12
+            elif meridiem == "am" and hour == 12:
+                hour = 0
+            found["appointment_time"] = f"{hour:02d}:{minute:02d}"
     if len(found.get("appointment_time", "")) == 4:
         found["appointment_time"] = f"0{found['appointment_time']}"
     normalized = message.lower().replace("-", " ")
@@ -82,7 +96,13 @@ def _details(message: str) -> dict:
     if direct_reference:
         found["booking_reference"] = direct_reference.group(0).upper()
     if "appointment_date" not in found and re.search(r"\btomorrow\b", message, re.I):
-        found["appointment_date"] = (datetime.now(TIMEZONE).date() + timedelta(days=1)).isoformat()
+        found["appointment_date"] = (today + timedelta(days=1)).isoformat()
+    elif "appointment_date" not in found and re.search(r"\btoday\b", message, re.I):
+        found["appointment_date"] = today.isoformat()
+    # Supplement with Gemini natural-language extraction when deterministic patterns leave gaps
+    if len(found) < 5:
+        for key, value in extract_natural_fields(message, today.isoformat()).items():
+            found.setdefault(key, value.upper() if key == "booking_reference" else value)
     return found
 
 
@@ -95,9 +115,7 @@ def _collect_booking(database: Database, identifier: str, context: dict, message
     required = ["customer_name", "phone", "service", "appointment_date", "appointment_time"]
     absent = _missing(context, required)
     if absent:
-        return _reply(database, identifier, "collecting_booking", context,
-                      f"Please provide {LABELS[absent]}. You can say, for example: "
-                      "My name is Asha; my phone is +919811112222; consultation; on 2030-01-16 at 10:00.")
+        return _reply(database, identifier, "collecting_booking", context, LABELS[absent])
     try:
         result = check_availability(database, context["service"], date.fromisoformat(context["appointment_date"]),
                                     context["appointment_time"])
@@ -119,7 +137,7 @@ def _collect_change(database: Database, identifier: str, context: dict, message:
     absent = _missing(context, fields)
     state = f"collecting_{action}"
     if absent:
-        return _reply(database, identifier, state, context, f"Please provide {LABELS[absent]}.")
+        return _reply(database, identifier, state, context, LABELS[absent])
     if not verify_customer(database, context["booking_reference"], context["phone"]):
         return _reply(database, identifier, state, context,
                       "I could not verify that booking reference and phone number. Please check them and try again.")

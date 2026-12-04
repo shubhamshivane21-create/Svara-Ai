@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 
 FAQ_PATH = Path(__file__).resolve().parents[3] / "knowledge" / "business_faq.md"
+UPLOADS_DIR = Path(__file__).resolve().parents[3] / "knowledge" / "uploads"
 STOP_WORDS = {
     "a", "an", "and", "are", "can", "could", "do", "does", "for", "how", "i", "is", "it", "me", "of", "on", "the",
     "to", "what", "when", "where", "which", "who", "with", "would", "you", "your", "there", "this", "that", "any",
@@ -13,7 +14,7 @@ STOP_WORDS = {
 # Small synonym map so "when do you open" reaches the hours section. Hinglish entries are a
 # lightweight convenience, not full multilingual understanding.
 SYNONYMS = {
-    "open": "hour", "opening": "hour", "close": "hour", "closing": "hour", "timing": "hour", "time": "hour",
+    "open": "hour", "opening": "hour", "close": "hour", "closed": "hour", "closing": "hour", "timing": "hour", "time": "hour",
     "kab": "hour", "khula": "hour", "khulta": "hour", "samay": "hour",
     "cost": "price", "fee": "price", "charge": "price", "rate": "price", "kitna": "price",
     "kimat": "price", "daam": "price", "paise": "price",
@@ -44,8 +45,7 @@ def _tokens(value: str) -> set[str]:
     return {_stem(token) for token in re.findall(r"[a-z0-9]+", value.lower()) if token not in STOP_WORDS}
 
 
-def _chunks() -> list[tuple[str, str]]:
-    document = FAQ_PATH.read_text(encoding="utf-8")
+def _chunks_from_text(document: str, prefix: str = "") -> list[tuple[str, str]]:
     sections = re.split(r"^##\s+", document, flags=re.MULTILINE)
     chunks = []
     for index, section in enumerate(sections):
@@ -53,9 +53,55 @@ def _chunks() -> list[tuple[str, str]]:
         if not clean:
             continue
         heading, _, body = clean.partition("\n")
-        source_id = "overview" if index == 0 else re.sub(r"[^a-z0-9]+", "-", heading.lower()).strip("-")
+        base_id = "overview" if index == 0 else re.sub(r"[^a-z0-9]+", "-", heading.lower()).strip("-")
+        source_id = f"{prefix}:{base_id}" if prefix else base_id
         chunks.append((source_id, f"{heading}\n{body}".strip()))
     return chunks
+
+
+def _chunks() -> list[tuple[str, str]]:
+    chunks = _chunks_from_text(FAQ_PATH.read_text(encoding="utf-8"))
+    if UPLOADS_DIR.is_dir():
+        for doc_path in sorted(UPLOADS_DIR.iterdir()):
+            if doc_path.is_file() and doc_path.suffix.lower() in {".md", ".txt"}:
+                chunks.extend(_chunks_from_text(doc_path.read_text(encoding="utf-8"), prefix=doc_path.stem))
+    return chunks
+
+
+def list_knowledge_documents() -> list[dict]:
+    docs = [
+        {
+            "filename": FAQ_PATH.name,
+            "chunks": len(_chunks_from_text(FAQ_PATH.read_text(encoding="utf-8"))),
+            "builtin": True,
+        }
+    ]
+    if UPLOADS_DIR.is_dir():
+        for doc_path in sorted(UPLOADS_DIR.iterdir()):
+            if doc_path.is_file() and doc_path.suffix.lower() in {".md", ".txt"}:
+                docs.append({
+                    "filename": doc_path.name,
+                    "chunks": len(_chunks_from_text(doc_path.read_text(encoding="utf-8"), prefix=doc_path.stem)),
+                    "builtin": False,
+                })
+    return docs
+
+
+def save_uploaded_document(filename: str, content: str) -> dict:
+    clean_name = Path(filename.strip()).name
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.(md|txt)", clean_name):
+        raise ValueError("Filename must use letters, numbers, underscores, or hyphens ending in .md or .txt.")
+    clean_content = content.strip()
+    if not clean_content:
+        raise ValueError("Document content cannot be empty.")
+    if len(clean_content.encode("utf-8")) > 100 * 1024:
+        raise ValueError("Document size must be 100 KB or smaller.")
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    target = (UPLOADS_DIR / clean_name).resolve()
+    if target.parent != UPLOADS_DIR.resolve():
+        raise ValueError("Invalid upload path.")
+    target.write_text(clean_content, encoding="utf-8")
+    return {"filename": clean_name, "chunks": len(_chunks_from_text(clean_content, prefix=target.stem)), "builtin": False}
 
 
 def search_knowledge_base(query: str, limit: int = 2) -> list[KnowledgeResult]:

@@ -59,6 +59,11 @@ class KnowledgeSearchRequest(BaseModel):
     query: str = Field(min_length=2, max_length=500)
 
 
+class KnowledgeDocumentUploadRequest(BaseModel):
+    filename: str = Field(min_length=3, max_length=70)
+    content: str = Field(min_length=1, max_length=102400)
+
+
 class SpeechSynthesisRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2500)
 
