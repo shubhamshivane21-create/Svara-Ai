@@ -685,7 +685,7 @@ body {
 }
 
 /* Theme-Aware Surface, Typography & Positioning Polish */
-.shell, .dashboard-page { width: min(1160px, calc(100% - 44px)); margin: 0 auto; padding: 24px 0 56px; }
+.shell, .dashboard-page { width: min(1800px, calc(100% - 44px)); margin: 0 auto; padding: 24px 0 56px; }
 .topbar h1, .dashboard-welcome h1 { font-size: clamp(1.85rem, 3.1vw, 2.5rem); line-height: 1.08; color: var(--sv-text); }
 .eyebrow { color: var(--sv-accent-warm); font-size: .72rem; letter-spacing: .14em; }
 .assistant-card, .dashboard-card, .handoff-panel, .provider-panel, .capability-banner,
@@ -1035,20 +1035,20 @@ html[data-theme="light"] .hero-highlight { background: linear-gradient(120deg, #
 .quick-actions-compact button:hover {
   border-color: var(--sv-border-strong); background: var(--sv-surface); transform: translateY(-1px);
 }
-.shell .grid { grid-template-columns: minmax(0, 1.8fr) minmax(290px, .85fr); gap: 22px; }
+.shell .grid { grid-template-columns: minmax(0, 1.8fr) minmax(360px, .85fr); gap: 22px; }
 .shell .messages {
-  /* Horizontal transcript rail: each turn stays beside the previous one so
-     the demo controls never get pushed down by a long conversation. */
-  height: clamp(150px, 20vh, 190px); padding: 10px 6px; gap: 10px;
-  flex-direction: row; align-items: flex-start; overflow-x: auto; overflow-y: hidden;
+  /* The conversation stays vertical and scrolls inside this pane, so long
+     replies do not push the controls below the viewport. */
+  height: clamp(180px, 26vh, 260px); padding: 12px 6px; gap: 10px;
+  flex-direction: column; align-items: stretch; overflow-x: hidden; overflow-y: auto;
   scrollbar-gutter: stable;
 }
 .shell .messages.messages-compact {
-  height: auto; min-height: 0; max-height: 130px;
-  overflow-x: auto; overflow-y: hidden; padding-bottom: 4px;
+  height: auto; min-height: 0; max-height: 150px;
+  overflow-x: hidden; overflow-y: auto; padding-bottom: 4px;
 }
-.shell .message { flex: 0 0 min(440px, 78%); max-width: none; padding: 10px 13px; }
-.shell .messages.messages-compact .message { flex-basis: min(760px, 100%); }
+.shell .message { flex: 0 0 auto; max-width: min(88%, 860px); padding: 10px 13px; }
+.shell .messages.messages-compact .message { max-width: min(860px, 100%); }
 .shell .message p { font-size: .88rem; line-height: 1.45; }
 @media (max-width: 900px) {
   .shell .grid { grid-template-columns: 1fr; }
