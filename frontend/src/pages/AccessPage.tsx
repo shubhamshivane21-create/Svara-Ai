@@ -27,7 +27,7 @@ export default function AccessPage({ mode }: AccessPageProps) {
     const querySuccess = params.get("success");
     if (queryError === "cancelled") setError("Google sign-in was cancelled.");
     else if (queryError) setError("Google sign-in could not be completed. Check the server configuration and try again.");
-    else if (querySuccess === "google") setNotice("Google sign-in completed successfully.");
+    else if (querySuccess === "google") setNotice("Verifying your Google session…");
 
     if (queryError || querySuccess) {
       window.history.replaceState({}, "", window.location.pathname);
@@ -40,11 +40,20 @@ export default function AccessPage({ mode }: AccessPageProps) {
         setUser(session.user);
         if (session.user) {
           setError(null);
+          if (querySuccess === "google") {
+            setNotice("Google sign-in completed successfully. Redirecting…");
+          }
           window.location.replace("/demo");
+        } else if (querySuccess === "google") {
+          setNotice(null);
+          setError(
+            "Google sign-in returned, but no active session was confirmed. Ensure cookies are enabled for 127.0.0.1:8000 and try again.",
+          );
         }
       })
       .catch((sessionError: unknown) => {
         if (!active) return;
+        setNotice(null);
         setError(sessionError instanceof Error ? sessionError.message : "The authentication service is unavailable.");
       })
       .finally(() => {
