@@ -2,53 +2,26 @@
 
 ## Start
 
-Terminal 1 from the repository root:
+Start the FastAPI backend from the repository root with the project virtual environment, then start Vite in `frontend/`. Open `http://localhost:5173` and use the **Forest** theme.
 
-python -m uvicorn app.main:app --app-dir .\backend --reload
+## Two-to-three minute judge walkthrough
 
-Terminal 2 from the repository root:
+1. Open `/demo` and point out the **Judge Walkthrough** panel.
+2. Click **Knowledge** or type: `What are your opening hours?` Show the grounded answer.
+3. Click **Availability** or type: `Can you check the available appointment slots for tomorrow?` Explain that availability comes from the backend service; do not claim fixed slots.
+4. Click **Book** to fill the composer. Send it, provide the requested synthetic name, phone, service, date and time, then explicitly answer `yes`. Show the generated reference, **Backend confirmed** badge and refreshed appointment record for the signed-in account.
+5. Use that newly created reference and registered phone to demonstrate rescheduling or cancellation. State that both are verified server-side.
+6. Click **Escalate**. Show the handoff reference and saved simulated support queue. Say clearly: “This creates a follow-up request; it is not a live staffed call transfer.”
+7. Summarize: Browser microphone → WebSocket audio → Deepgram Nova-3 → persisted conversation orchestration → validated SQLite operations → ElevenLabs or browser speech fallback.
 
-Set-Location .\frontend
-npm run dev
+## Voice notes and backup plan
 
-Open the Vite address shown in Terminal 2, normally localhost:5173.
+- English (India) is the supported end-to-end voice path.
+- Hindi/Marathi are experimental transcription modes; keep the response text visible when there is no matching playback voice.
+- If microphone permission or a provider is unavailable, use the text composer. It executes the same conversation and validated backend flows.
 
-## Two-minute walkthrough
+## Honest claims
 
-1. Ask about opening hours to show the FAQ answer.
-
-2. Book a real appointment:
-   - Send: I want to book an appointment
-   - Then send labelled name, phone, service, date, and time details.
-   - Review the summary, then send: yes
-   - Point out the generated booking reference and refreshed dashboard row.
-
-3. Reschedule the new booking:
-   - Send: I want to reschedule
-   - Then send the returned SVR reference, the registered phone, a new date,
-     and a new time.
-   - Send: yes
-   - Show the dashboard refresh.
-
-4. Error safety:
-   - Send a booking for an already occupied time, or try the wrong phone for
-     the seeded SVR-DEMO01 record.
-   - Show that SVARA offers alternatives or denies the request without
-     revealing customer data or claiming success.
-
-5. Handoff:
-   - Ask an unsupported question such as home-insurance availability.
-   - Then send: human handoff
-   - Point out the HND reference and the simulated-queue disclosure.
-
-6. Optional integration proof:
-   - Open the backend docs at localhost:8000/docs.
-   - Mention the MCP command from the README and metrics summary endpoint.
-
-## Honest disclosure
-
-- Browser speech recognition and speech playback depend on browser support and
-  microphone permission; the visible text input is the fallback.
-- Handoff is a saved simulated queue, not a live staffed transfer.
-- The current provider is deterministic and local; no cloud LLM, paid voice
-  usage, or cost figure is claimed.
+- Knowledge search is lexical grounding over curated/uploaded text, not vector RAG.
+- Gemini may assist intent/field extraction when configured; it does not execute business tools.
+- Backend Turn P95 is backend processing time, not complete microphone-to-audio latency.

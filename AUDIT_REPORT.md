@@ -1,27 +1,25 @@
-# SVARA audit report
+# SVARA Audit Report
 
-Last verified: 2026-12-04 (`python -m pytest backend/tests -q` -> 56 passed; `npm run build` in `frontend/` passes).
+Last verified: 2026-12-05.
 
-## Implemented and tested
+## Confirmed implementation
 
-- FastAPI + SQLite appointment API: availability, atomic booking, idempotency, reschedule, cancellation, identity verification, and audit events.
-- Persisted conversation state, grounded lexical FAQ retrieval with an out-of-knowledge-base threshold, simulated persisted handoff queue, MCP stdio adapter, and metrics endpoint.
-- Deepgram Nova-3 transcription (`POST /speech/transcribe`) and ElevenLabs synthesis (`POST /speech/synthesize`) with browser fallbacks. Provider calls are mocked in tests; live behaviour needs keys and manual checks.
-- Email/password and Google OAuth authentication (Argon2id, opaque hashed sessions, CSRF + origin checks, PKCE/state/browser binding, ID-token validation).
-- React/Vite landing page, public demo, sign-in/sign-up and dashboard.
+- FastAPI + SQLite performs validated appointment mutations with explicit confirmation, idempotency and active-slot protection.
+- Booking changes require a booking reference plus registered phone number.
+- Conversations, appointments, handoffs and metrics are scoped to the signed-in account; anonymous/demo dashboards do not expose stored account records.
+- Deepgram Nova-3 receives real-time WebSocket PCM audio. ElevenLabs is used when configured, otherwise browser speech is the playback fallback.
+- Knowledge search is deterministic lexical retrieval over curated/uploaded text. It is not vector or embedding RAG.
+- Gemini can assist intent classification and field extraction when configured. It does not call tools or directly mutate records.
+- A handoff writes a persisted simulated support request and conversation summary. It is not a live staffed transfer.
 
-## Fixed in this audit
+## Judge-facing safeguards
 
-- Cancelling a second booking in a slot that already had a cancelled booking crashed with an `IntegrityError`; replaced the table-level unique constraint with a partial unique index on booked rows, with an automatic migration for existing databases.
-- FAQ retrieval answered almost any question that shared one word with the FAQ; it now requires real overlap and coverage.
-- Linking a Google account to an existing password account now revokes the unverified password and sessions (account pre-hijacking defence).
+- The workspace labels completed operations only from the backend `completed` signal, then refreshes dashboard data.
+- The Judge Walkthrough starts safe prompts or fills the composer; it never silently completes a booking.
+- English (India) is the supported end-to-end voice path. Hindi/Marathi labels disclose experimental transcription-only behavior.
 
-## Known limitations
+## Remaining limitations
 
-- Conversation routing is rule-based (Gemini only classifies intent); slot filling expects `key: value` style phrasing and ISO dates.
-- Hindi/Marathi/Hinglish support is limited to a few keywords in FAQ retrieval; the intent classifier is English-only unless Gemini is configured.
-- `GET /appointments`, `/handoffs`, `/metrics/summary` are public because the demo is public and uses synthetic data; do not put real customer data behind this build.
-- No rate limiting on verification or conversation endpoints.
-- The MCP adapter is a hand-written stdio JSON-RPC server, not the official MCP SDK.
-- Tokens, voice usage and cost per resolved call are not measured.
-- No live staffed transfer; handoff is honestly labelled simulated.
+- No rate limiting is implemented for public conversation/verification requests.
+- Browser microphone, Google OAuth and paid-provider behavior require manual verification with live credentials.
+- Token use, voice usage and rupee cost are not instrumented.

@@ -8,7 +8,7 @@ import DashboardPage from "./pages/DashboardPage";
 import LandingPage from "./pages/LandingPage";
 
 type VoiceState = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "interrupted" | "error";
-type Message = { role: "customer" | "assistant"; text: string };
+type Message = { role: "customer" | "assistant"; text: string; confirmed?: boolean };
 
 const AUDIO_LEVEL_THROTTLE_MS = 65;
 
@@ -103,6 +103,7 @@ function ReceptionistDemo() {
   const voiceActiveRef = useRef(false);
   const voiceStateRef = useRef<VoiceState>("idle");
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     mutedRef.current = muted;
@@ -158,6 +159,11 @@ function ReceptionistDemo() {
     preferBrowser = false,
   ) => {
     stopSpeech();
+    if (language !== "en-IN") {
+      setError("Experimental transcription mode keeps replies as text because a matching browser voice is not guaranteed.");
+      setVoiceState(voiceActiveRef.current ? "listening" : "idle");
+      return;
+    }
     const requestId = speechRequestIdRef.current;
     const finishState = () => setVoiceState(voiceActiveRef.current ? "listening" : "idle");
     if (preferBrowser) {
@@ -321,7 +327,7 @@ function ReceptionistDemo() {
     try {
       const reply = await sendConversationTurn(message, conversationId);
       setConversationId(reply.conversation_id);
-      setMessages((current) => [...current, { role: "assistant", text: reply.response }]);
+      setMessages((current) => [...current, { role: "assistant", text: reply.response, confirmed: reply.completed }]);
       const providerState = await refreshAppointments();
       await speakReply(reply.response, providerState);
     } catch (requestError) {
@@ -334,6 +340,11 @@ function ReceptionistDemo() {
   const submitText = (event: FormEvent) => {
     event.preventDefault();
     void submitTurn(input);
+  };
+
+  const populateComposer = (prompt: string) => {
+    setInput(prompt);
+    composerRef.current?.focus();
   };
 
   const toggleVoiceSession = async () => {
@@ -510,7 +521,11 @@ function ReceptionistDemo() {
         } else if (data.type === "assistant_text") {
           if (turnId) activeTurnIdRef.current = turnId;
           if (typeof data.conversation_id === "string") setConversationId(data.conversation_id);
-          setMessages((current) => [...current, { role: "assistant", text: String(data.text || "") }]);
+          setMessages((current) => [...current, {
+            role: "assistant",
+            text: String(data.text || ""),
+            confirmed: data.completed === true,
+          }]);
           void refreshAppointments();
         } else if (data.type === "audio") {
           if (turnId && cancelledTurnIdsRef.current.has(turnId)) return;
@@ -626,9 +641,9 @@ function ReceptionistDemo() {
                 disabled={voiceActive}
                 aria-label="Voice language"
               >
-                <option value="en-IN">English (IN)</option>
-                <option value="hi">Hindi</option>
-                <option value="mr-IN">Marathi</option>
+                <option value="en-IN">English (India)</option>
+                <option value="hi-IN">Hindi transcription (experimental)</option>
+                <option value="mr-IN">Marathi transcription (experimental)</option>
               </select>
               <span className={"state state-" + voiceState}>{stateLabel[voiceState]}</span>
               {latestAssistantReply && (
@@ -650,6 +665,25 @@ function ReceptionistDemo() {
               <button className="quiet-button" type="button" onClick={resetConversation}>New</button>
             </div>
           </div>
+
+          <section className="judge-walkthrough" aria-labelledby="judge-walkthrough-title">
+            <div className="judge-walkthrough-heading">
+              <div>
+                <p className="eyebrow">JUDGE WALKTHROUGH</p>
+                <h3 id="judge-walkthrough-title">Try SVARA in under two minutes</h3>
+              </div>
+              <span>Safe guided scenarios</span>
+            </div>
+            <div className="judge-scenarios">
+              <button type="button" onClick={() => void submitTurn("What are your opening hours?")}><b>1. Knowledge</b><small>Ask a grounded business question</small></button>
+              <button type="button" onClick={() => void submitTurn("Can you check the available appointment slots for tomorrow?")}><b>2. Availability</b><small>Uses the live availability service</small></button>
+              <button type="button" onClick={() => populateComposer("I would like to book an appointment.")}><b>3. Book</b><small>Provide details, then explicitly confirm</small></button>
+              <button type="button" onClick={() => populateComposer("I want to reschedule an appointment.")}><b>4. Manage</b><small>Reference + registered phone required</small></button>
+              <button type="button" onClick={() => void submitTurn("I need to speak to a human.")}><b>5. Escalate</b><small>Creates a simulated follow-up request</small></button>
+            </div>
+            <p>For management, use the booking reference and registered phone from an appointment you create in this session. Sign in to view only your own saved dashboard records.</p>
+            <p className="judge-disclosure">The handoff is a saved simulated queue for human follow-up, not a live staffed call transfer.</p>
+          </section>
 
           <div className="voice-orb-stage">
             <button
@@ -700,6 +734,7 @@ function ReceptionistDemo() {
             {messages.map((message, index) => (
               <article className={"message " + message.role} key={index}>
                 <span>{message.role === "assistant" ? "SVARA" : "YOU"}</span>
+                {message.role === "assistant" && message.confirmed && <em className="action-confirmed">Backend confirmed</em>}
                 <p>{message.text}</p>
               </article>
             ))}
@@ -710,6 +745,7 @@ function ReceptionistDemo() {
             <div>
               <textarea
                 id="message"
+                ref={composerRef}
                 rows={2}
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
@@ -728,9 +764,11 @@ function ReceptionistDemo() {
           {error && <p className="notice">{error}</p>}
           {backendOnline === false && <button className="retry-button" type="button" onClick={() => void refreshAppointments()}>Retry backend connection</button>}
           <div className="faq-chips"><button onClick={() => void submitTurn("What are your opening hours?")}>Opening hours</button><button onClick={() => void submitTurn("Which services do you offer?")}>Services</button><button onClick={() => void submitTurn("What is your cancellation policy?")}>Cancellation policy</button></div>
-          <p className="hint">Language: English (India). Your recording is sent to Deepgram via the backend for transcription. Text input is always available.</p>
+          <p className="hint">{language === "en-IN"
+            ? "English (India) is the fully supported voice experience. Audio is sent to Deepgram through the backend; text input is always available."
+            : "Experimental transcription mode: replies remain text-first, and browser speech may not have a matching Hindi or Marathi voice."}</p>
           <details className="speech-controls">
-            <summary>Spoken reply settings <span>{elevenLabsActive ? "Configured ElevenLabs voice" : "Browser voice · English (India)"}</span></summary>
+            <summary>Spoken reply settings <span>{language !== "en-IN" ? "Text-first experimental mode" : elevenLabsActive ? "Configured ElevenLabs voice" : "Browser voice · English (India)"}</span></summary>
             {elevenLabsActive
               ? <p className="hint">Replies use the ElevenLabs voice selected by the server’s ELEVENLABS_VOICE_ID setting.</p>
               : <label>Browser voice
@@ -774,7 +812,7 @@ function ReceptionistDemo() {
               </article>
             ))}
           </div>
-          <div className="metrics-strip"><span><b>{appointments.filter((item) => item.status === "booked").length}</b> active bookings</span><span><b>{metrics?.p95_turn_latency_ms ?? "—"}{metrics?.p95_turn_latency_ms ? "ms" : ""}</b> P95 latency</span></div>
+          <div className="metrics-strip"><span><b>{appointments.filter((item) => item.status === "booked").length}</b> active bookings</span><span><b>{metrics?.p95_turn_latency_ms ?? "—"}{metrics?.p95_turn_latency_ms ? "ms" : ""}</b> backend turn P95</span></div>
           <div className="trust-list">
             <span><CheckIcon /> SQLite-backed records</span>
             <span><CheckIcon /> Identity checks before changes</span>

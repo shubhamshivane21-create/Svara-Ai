@@ -11,9 +11,9 @@ Tagline: Understand. Respond. Take action.
 - Responsive React experience with an interactive FAQ preview, public demo,
   microphone/text assistant, and accessible navigation.
 - Microphone capture uses mono audio with browser echo cancellation, noise
-  suppression, and automatic gain control where supported. The backend sends
-  recordings to Deepgram Nova-3 (`en-IN`); users review and can edit transcripts
-  before they reach the conversation API.
+  suppression, and automatic gain control where supported. Audio is streamed
+  over WebSocket to Deepgram Nova-3; live interim transcripts feed the
+  persisted conversation workflow.
 - Spoken replies use server-side ElevenLabs TTS (`POST /speech/synthesize`)
   when `ELEVENLABS_API_KEY` is configured, and fall back to browser
   `speechSynthesis` (adjustable voice, pace, volume) if it is unavailable.
@@ -29,12 +29,14 @@ Tagline: Understand. Respond. Take action.
 
 ## Architecture
 
-Browser React UI -> FastAPI -> conversation orchestration -> deterministic
-business services -> SQLite.
+Browser microphone -> WebSocket PCM stream -> Deepgram Nova-3 -> persisted
+conversation orchestration -> Gemini-assisted NLU when configured -> validated
+business services -> SQLite -> ElevenLabs TTS or browser speech fallback.
 
 The browser never receives provider API keys. Appointment state is confirmed
-by the backend database, not by generated text. Speech input is an explicit
-record/stop/review flow, not real-time streaming.
+by the backend database, not by generated text. The microphone path is
+continuous real-time streaming; the text conversation API is a separate
+fallback path.
 
 ## Routes and access
 
@@ -141,15 +143,16 @@ booking is SVR-DEMO01, registered to +919876543210. It is demo-only data.
 
 ## Honest limitations
 
-- The conversation flow and task decisions are deterministic. When configured,
-  Gemini classifies intent only; it does not generate tool calls or commit
-  appointment changes.
+- Conversation state is persisted. When configured, Gemini assists intent
+  classification and field extraction; it does not generate tool calls or
+  commit appointment changes. Validated backend functions perform every
+  appointment mutation.
 - FAQ retrieval is lexical token-overlap retrieval with light stemming, a small synonym map (including a few Hinglish words) and a minimum-overlap/coverage threshold so unrelated questions fall through to the handoff offer. It is not embedding/vector RAG, and Hindi/Marathi understanding is limited to those few keywords.
-- Browser voice support depends on browser and microphone permission; text
-  input remains the fallback. Recorded audio is sent to Deepgram by the
-  backend; the API key is never sent to the browser. Transcription is a
-  request-based flow, not real-time streaming. The backend currently does not
-  return a confidence score; users are asked to check names, dates, and times.
+- English (India) is the fully supported voice experience. Hindi and Marathi
+  are experimental transcription choices; replies remain text-first when a
+  matching playback voice is unavailable. Browser microphone support depends
+  on permission; text input remains the fallback. Audio is streamed to
+  Deepgram through the backend, and provider keys never reach the browser.
 - Real speech accuracy has not been measured. The test plan uses synthetic
   phrases and does not claim an accuracy percentage.
 - ElevenLabs TTS depends on the account plan; on a 402 response the backend

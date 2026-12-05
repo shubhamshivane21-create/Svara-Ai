@@ -240,9 +240,9 @@ export default function DashboardPage() {
             <small>Released back to pool</small>
           </article>
           <article className="dashboard-stat">
-            <span>TURN LATENCY P95</span>
+            <span>BACKEND TURN P95</span>
             <strong>{data?.metrics.p95_turn_latency_ms != null ? `${Math.round(data.metrics.p95_turn_latency_ms)} ms` : "—"}</strong>
-            <small>{data ? `${data.metrics.sample_size} measured turns` : "Waiting for backend"}</small>
+            <small>{data ? `${data.metrics.sample_size} backend turns` : "Waiting for backend"}</small>
           </article>
         </section>
 
@@ -342,7 +342,7 @@ export default function DashboardPage() {
             <div><p className="eyebrow">ESCALATIONS</p><h2 id="dashboard-support-title">Support handoffs</h2></div>
             <span className="queue-status">{queuedHandoffs} queued</span>
           </div>
-          <p className="dashboard-handoff-note">Persisted support queue for team follow-up with conversation context.</p>
+          <p className="dashboard-handoff-note">Simulated support handoff queue — saves a request and conversation summary for human follow-up; it does not place a live call transfer.</p>
           {!data && !error && <p className="dashboard-empty">Loading support requests…</p>}
           {data && data.handoffs.length === 0 && <p className="dashboard-empty">No support requests have been saved.</p>}
           {data && data.handoffs.length > 0 && (

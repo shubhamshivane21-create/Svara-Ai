@@ -1049,6 +1049,27 @@ html[data-theme="light"] .hero-highlight { background: linear-gradient(120deg, #
 }
 .system-health-panel[open] summary { color: var(--sv-text); }
 
+.judge-walkthrough {
+  margin: 18px 0; padding: 16px; border: 1px solid var(--sv-border);
+  border-radius: 16px; background: var(--sv-surface); color: var(--sv-text);
+}
+.judge-walkthrough-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 12px; }
+.judge-walkthrough-heading h3 { margin: 3px 0 0; font-size: 1rem; }
+.judge-walkthrough-heading > span { color: var(--sv-text-soft); font-size: .7rem; font-weight: 700; white-space: nowrap; }
+.judge-scenarios { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.judge-scenarios button { min-width: 0; padding: 10px; border: 1px solid var(--sv-border); border-radius: 10px; background: var(--sv-bg-elevated); color: var(--sv-text); text-align: left; cursor: pointer; }
+.judge-scenarios button:hover { border-color: var(--sv-border-strong); background: var(--sv-surface-2); transform: translateY(-1px); }
+.judge-scenarios b, .judge-scenarios small { display: block; }
+.judge-scenarios b { font-size: .76rem; }
+.judge-scenarios small { margin-top: 4px; color: var(--sv-text-muted); font-size: .68rem; line-height: 1.35; }
+.judge-walkthrough > p { margin: 11px 0 0; color: var(--sv-text-muted); font-size: .72rem; line-height: 1.45; }
+.judge-walkthrough code { color: var(--sv-accent-warm); font-weight: 700; }
+.judge-walkthrough .judge-disclosure { color: var(--sv-text-soft); }
+.message { position: relative; }
+.action-confirmed { display: inline-block; margin: 7px 0 0; padding: 3px 7px; border-radius: 999px; background: #d9f0df; color: #17643b; font-size: .65rem; font-style: normal; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+html[data-theme="forest"] .action-confirmed { background: #1e4b31; color: #c7f2d4; }
+html[data-theme="navy"] .action-confirmed { background: #203d67; color: #c9deff; }
+
 /* === Paper theme contrast, responsive layout and motion refinement === */
 html[data-theme="light"] .state { background: #e8eee6; color: #365247; }
 html[data-theme="light"] .state-listening { background: #def1e4; color: #1f6a43; }
@@ -1116,4 +1137,6 @@ html[data-theme="light"] .danger-button { color: #9d3f36 !important; border-colo
   .voice-stage-controls > * { flex: 1 1 auto; }
   .composer > div > *:first-child { flex: 1 1 100%; }
   .modal-actions { flex-wrap: wrap; }
+  .judge-scenarios { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .judge-scenarios button:last-child { grid-column: span 2; }
 }

@@ -5,15 +5,15 @@ import ThemeSwitcher from "../components/ThemeSwitcher";
 import { AuthUser, getAuthSession, googleSignInUrl, loginWithEmail, logout, registerWithEmail, sendConversationTurn } from "../api";
 
 const PIPELINE_STAGES = [
-  { step: "01", title: "Voice Capture & VAD", desc: "Continuous streaming audio with instant barge-in detection" },
+  { step: "01", title: "Voice Capture & VAD", desc: "Continuous streaming audio with interruption detection" },
   { step: "02", title: "Deepgram Nova-3 STT", desc: "Real-time speech-to-text tuned for natural English & Hinglish" },
-  { step: "03", title: "Gemini AI Brain", desc: "Multi-turn intent understanding, context memory & tool selection" },
-  { step: "04", title: "Validated Business Tools", desc: "Atomic SQLite booking, rescheduling, cancellation & FAQ RAG" },
-  { step: "05", title: "ElevenLabs Voice Reply", desc: "Natural low-latency spoken confirmation with browser fallback" },
+  { step: "03", title: "Conversation Orchestration", desc: "Persisted state with Gemini-assisted intent and field extraction when configured" },
+  { step: "04", title: "Validated Business Operations", desc: "Atomic SQLite booking, rescheduling, cancellation and grounded knowledge search" },
+  { step: "05", title: "Voice Reply", desc: "ElevenLabs speech when configured, with browser playback fallback" },
 ];
 
 const CAPABILITIES = [
-  { index: "01", title: "Real-time voice conversation", desc: "Speak naturally without pressing stop on every turn, with instant interruption support." },
+  { index: "01", title: "Real-time voice conversation", desc: "Speak naturally without pressing stop on every turn, with interruption support." },
   { index: "02", title: "Appointment automation", desc: "Check availability, prevent double bookings, and confirm slots atomically in SQLite." },
   { index: "03", title: "Intelligent knowledge retrieval", desc: "Answer business questions strictly from grounded FAQ & uploaded studio documents." },
   { index: "04", title: "Natural AI responses", desc: "Warm, concise receptionist replies with multi-turn memory and natural slot filling." },
@@ -171,7 +171,7 @@ export default function LandingPage() {
             <div className="saas-pill-strip" aria-label="Included capabilities">
               <span>• Real-time Voice</span>
               <span>• Smart Scheduling</span>
-              <span>• Knowledge RAG</span>
+              <span>• Grounded Knowledge</span>
               <span>• Identity Verified</span>
               <span>• Live Analytics</span>
             </div>
@@ -243,9 +243,9 @@ export default function LandingPage() {
             <span className="arch-arrow" aria-hidden="true">→</span>
             <div className="arch-node"><span>02</span><strong>Voice Processing</strong><small>WebSocket + VAD + Deepgram</small></div>
             <span className="arch-arrow" aria-hidden="true">→</span>
-            <div className="arch-node"><span>03</span><strong>AI Brain</strong><small>Gemini Tool Calling</small></div>
+            <div className="arch-node"><span>03</span><strong>AI Brain</strong><small>Gemini-assisted NLU</small></div>
             <span className="arch-arrow" aria-hidden="true">→</span>
-            <div className="arch-node"><span>04</span><strong>Business Tools</strong><small>SQLite + Knowledge RAG</small></div>
+            <div className="arch-node"><span>04</span><strong>Business Operations</strong><small>SQLite + lexical knowledge search</small></div>
             <span className="arch-arrow" aria-hidden="true">→</span>
             <div className="arch-node"><span>05</span><strong>Completed Action</strong><small>ElevenLabs Spoken Reply</small></div>
           </div>
@@ -260,9 +260,9 @@ export default function LandingPage() {
           </div>
           <ol className="steps-list">
             <li><span>1</span><div><h3>Speak or type naturally</h3><p>Start a live voice session or type your request—interrupt anytime to change details.</p></div></li>
-            <li><span>2</span><div><h3>Grounded answers</h3><p>Questions are answered strictly from your studio knowledge base with source attribution.</p></div></li>
+            <li><span>2</span><div><h3>Grounded answers</h3><p>Questions are matched against the configured knowledge base; unrelated questions can be escalated for follow-up.</p></div></li>
             <li><span>3</span><div><h3>Confirm before action</h3><p>Bookings, reschedules, and cancellations check slot availability and require explicit confirmation.</p></div></li>
-            <li><span>4</span><div><h3>Manage in one dashboard</h3><p>Track appointments, support escalations, and live latency metrics in real time.</p></div></li>
+            <li><span>4</span><div><h3>Manage in one dashboard</h3><p>Track your appointments, simulated support follow-ups, and backend turn timing.</p></div></li>
           </ol>
         </section>
 

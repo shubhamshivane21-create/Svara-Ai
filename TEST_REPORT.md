@@ -1,20 +1,32 @@
-# SVARA AI — Test & Accuracy Report
+# SVARA AI — Verification Report
 
-## 1. Automated Test Suite
-- **Backend `pytest`** (`python -m pytest .\backend\tests -q`):
-  - **61 passed, 0 failed** (`1` Starlette `TestClient` httpx deprecation warning) in `332.59s`.
-  - Covers appointment booking/rescheduling/cancellation, slot conflict & partial unique index regression, identity verification, explicit confirmation, knowledge retrieval & document upload, Google OAuth & email auth, config loading, MCP tools, Twilio TwiML, and the 30-phrase accuracy benchmark.
-- **Frontend Build** (`npm run build` in `frontend/`):
-  - `tsc -b && vite build` passed (`40` modules transformed, `464ms`).
+Last automated run: 2026-12-05.
 
-## 2. Accuracy Measurements (30-Phrase Dataset)
-- **Rule-Based Intent Accuracy** (`backend/tests/test_accuracy_benchmark.py`, 30 phrases): **29/30 (96.7%)**
-- **Entity Extraction & Multi-Turn Correction**: Passed (`customer_name`, `service`, `appointment_date`, `appointment_time` including `4:30 pm -> 16:30`, and mid-confirmation update `4 PM -> 5 PM -> Booked successfully`).
-- **Word Error Rate (WER) & Live Noisy-Room Mic Accuracy**: Not measured in an automated physical-microphone test (requires live human microphone recording in the browser).
+## Automated evidence
 
-## 3. Live End-to-End Voice WebSocket Verification (`WS /ws/voice`)
-- Connected to `ws://127.0.0.1:8000/ws/voice?language=en-IN` and executed 3 sequential turns (`"Hello"`, `"What are your opening hours?"`, `"Is 4 PM available?"`):
-  - Initial state: `{'type': 'state', 'state': 'listening'}`
-  - All 3 turns returned `assistant_text` and ElevenLabs `audio` (`197,336`, `922,912`, and `138,264` base64 bytes of `audio/mpeg`) with zero WebSocket disconnects.
-- Live Deepgram `nova-3` WebSocket handshake verified for `en-IN`, `hi` (Hindi), and `mr-IN` (Marathi).
-- Live Gemini `gemini-flash-lite-latest` verified for intent classification (`Book`) and JSON field extraction.
+- Backend: `PYTHONPATH=backend .venv\\Scripts\\python.exe -m pytest backend\\tests -q`
+  - **82 passed, 0 failed**.
+  - One upstream Starlette `TestClient` deprecation warning was emitted.
+- Frontend production build: `npm run build` in `frontend/`
+  - **Passed**: TypeScript compilation and Vite production build.
+- Frontend unit tests: no supported frontend test script is currently configured. The repository contains the PCM resampler test source, but no configured runner is claimed as evidence here.
+
+## Coverage represented by the backend suite
+
+Appointment confirmation, idempotency, duplicate-slot protection, reference-plus-phone verification, rescheduling, cancellation, lexical knowledge grounding, unknown-question handoff, persisted conversations, account isolation, email/Google session contracts, Deepgram WebSocket turn handling, barge-in/stale-audio guards, and the 30-phrase rule-based intent benchmark.
+
+## Measured benchmark
+
+- Rule-based intent dataset: **29/30 (96.7%)** on the repository's 30 English text phrases.
+- This is not speech-recognition accuracy, WER, microphone accuracy, or an end-to-end production quality score.
+
+## Manual checks still required
+
+- Browser microphone permission and real speech on the target device.
+- Google OAuth credentials/callback in the configured Google Cloud project.
+- ElevenLabs playback under the account's live quota/voice permissions.
+- Responsive visual check at the final recording viewport.
+
+## Known boundaries
+
+Backend Turn P95 measures backend conversation processing only. It excludes browser capture, external transcription, network, and spoken-playback time. Hindi and Marathi are experimental transcription options; English (India) is the fully supported voice path.
