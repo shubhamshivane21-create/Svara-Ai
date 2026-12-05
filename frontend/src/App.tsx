@@ -730,7 +730,7 @@ function ReceptionistDemo() {
             </div>
           </div>
 
-          <div className="messages" ref={messagesContainerRef} aria-live="polite">
+          <div className={"messages" + (messages.length === 1 ? " messages-compact" : "")} ref={messagesContainerRef} aria-live="polite">
             {messages.map((message, index) => (
               <article className={"message " + message.role} key={index}>
                 <span>{message.role === "assistant" ? "SVARA" : "YOU"}</span>

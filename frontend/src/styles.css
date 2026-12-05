@@ -1042,6 +1042,10 @@ html[data-theme="light"] .hero-highlight { background: linear-gradient(120deg, #
   height: clamp(180px, 25vh, 240px); padding: 12px 6px; gap: 10px;
   scrollbar-gutter: stable;
 }
+.shell .messages.messages-compact {
+  height: auto; min-height: 0; max-height: 150px;
+  overflow-y: auto; padding-bottom: 4px;
+}
 .shell .message { max-width: min(88%, 760px); padding: 10px 13px; }
 .shell .message p { font-size: .88rem; line-height: 1.45; }
 @media (max-width: 900px) {
