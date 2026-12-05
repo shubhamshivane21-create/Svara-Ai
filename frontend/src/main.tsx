@@ -6,10 +6,10 @@ import "./styles.css";
 
 if (
   typeof window !== "undefined" &&
-  (window.location.hostname === "localhost" || window.location.hostname === "[::1]")
+  (window.location.hostname === "127.0.0.1" || window.location.hostname === "::1" || window.location.hostname === "[::1]")
 ) {
   const canonicalUrl = new URL(window.location.href);
-  canonicalUrl.hostname = "127.0.0.1";
+  canonicalUrl.hostname = "localhost";
   window.location.replace(canonicalUrl.toString());
 }
 

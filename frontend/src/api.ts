@@ -34,18 +34,12 @@ export type AuthUser = { id: number; email: string; name: string | null };
 export type AuthSession = { user: AuthUser | null; csrf_token: string };
 export type AuthResult = { user: AuthUser; csrf_token: string };
 
-// Vite may listen on IPv6 localhost while the FastAPI development server listens
-// on IPv4. Use the loopback address for the local API to keep HTTP and WebSocket
-// voice connections on the same reachable stack.
+// Keep local authentication on one hostname. Cookies do not cross between
+// localhost and 127.0.0.1, even though both address this computer.
 const browserHost = window.location.hostname;
-const backendHost = ["localhost", "::1", "127.0.0.1"].includes(browserHost) ? "127.0.0.1" : browserHost;
-const useSameOriginDevProxy = import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL;
-const apiBase = useSameOriginDevProxy
-  ? ""
-  : import.meta.env.VITE_API_BASE_URL || `${window.location.protocol}//${backendHost}:8000`;
-export const wsBase = useSameOriginDevProxy
-  ? `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`
-  : apiBase.replace(/^http/, "ws");
+const backendHost = ["localhost", "::1", "127.0.0.1"].includes(browserHost) ? "localhost" : browserHost;
+const apiBase = import.meta.env.VITE_API_BASE_URL || `${window.location.protocol}//${backendHost}:8000`;
+export const wsBase = apiBase.replace(/^http/, "ws");
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response;

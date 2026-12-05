@@ -47,7 +47,7 @@ export default function AccessPage({ mode }: AccessPageProps) {
         } else if (querySuccess === "google") {
           setNotice(null);
           setError(
-            "Google sign-in returned, but no active session was confirmed. Ensure cookies are enabled for 127.0.0.1:8000 and try again.",
+            "Google sign-in returned, but no active session was confirmed. Return to localhost:5173 and try again.",
           );
         }
       })
