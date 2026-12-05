@@ -1036,7 +1036,14 @@ html[data-theme="light"] .hero-highlight { background: linear-gradient(120deg, #
   border-color: var(--sv-border-strong); background: var(--sv-surface); transform: translateY(-1px);
 }
 .shell .grid { grid-template-columns: minmax(0, 1.8fr) minmax(290px, .85fr); gap: 22px; }
-.shell .messages { height: clamp(390px, 52vh, 540px); padding: 18px 6px; gap: 14px; }
+.shell .messages {
+  /* Keep the transcript as a compact horizontal workspace rail. Long replies
+     scroll here instead of pushing the walkthrough, controls and composer off-screen. */
+  height: clamp(180px, 25vh, 240px); padding: 12px 6px; gap: 10px;
+  scrollbar-gutter: stable;
+}
+.shell .message { max-width: min(88%, 760px); padding: 10px 13px; }
+.shell .message p { font-size: .88rem; line-height: 1.45; }
 @media (max-width: 900px) {
   .shell .grid { grid-template-columns: 1fr; }
 }
