@@ -10,7 +10,7 @@ const THEMES: { id: SvaraTheme; label: string; swatch: string }[] = [
 
 export function initTheme(): SvaraTheme {
   const saved = typeof window !== "undefined" ? localStorage.getItem("svara-theme") : null;
-  const theme: SvaraTheme = saved === "navy" || saved === "light" ? saved : "forest";
+  const theme: SvaraTheme = saved === "forest" || saved === "navy" || saved === "light" ? saved : "light";
   if (typeof document !== "undefined") {
     document.documentElement.setAttribute("data-theme", theme);
   }
