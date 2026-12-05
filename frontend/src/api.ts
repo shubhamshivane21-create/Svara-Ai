@@ -39,8 +39,13 @@ export type AuthResult = { user: AuthUser; csrf_token: string };
 // voice connections on the same reachable stack.
 const browserHost = window.location.hostname;
 const backendHost = ["localhost", "::1", "127.0.0.1"].includes(browserHost) ? "127.0.0.1" : browserHost;
-const apiBase = import.meta.env.VITE_API_BASE_URL || `${window.location.protocol}//${backendHost}:8000`;
-export const wsBase = apiBase.replace(/^http/, "ws");
+const useSameOriginDevProxy = import.meta.env.DEV && !import.meta.env.VITE_API_BASE_URL;
+const apiBase = useSameOriginDevProxy
+  ? ""
+  : import.meta.env.VITE_API_BASE_URL || `${window.location.protocol}//${backendHost}:8000`;
+export const wsBase = useSameOriginDevProxy
+  ? `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`
+  : apiBase.replace(/^http/, "ws");
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response;
