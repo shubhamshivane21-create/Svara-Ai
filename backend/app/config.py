@@ -58,7 +58,7 @@ def get_settings() -> Settings:
         for name in ("VERCEL", "VERCEL_ENV", "VERCEL_URL", "VERCEL_REGION")
     )
     default_database_path = "/tmp/svara.db" if is_vercel else "svara.db"
-    database_path = Path(os.getenv("SVARA_DB_PATH", default_database_path))
+    database_path = Path(os.getenv("SVARA_DB_PATH") or default_database_path)
     if not database_path.is_absolute():
         database_path = PROJECT_ROOT / database_path
     frontend_origins = tuple(
