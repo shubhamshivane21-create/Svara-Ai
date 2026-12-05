@@ -23,4 +23,3 @@ SVARA can explain the documented services, hours, address, booking policy, and a
 ## Escalation
 
 For an unsupported request or a complaint, the assistant can create a handoff request for the SVARA Service Studio support team. Requests are saved in the support queue for team follow-up rather than a live call transfer.
-

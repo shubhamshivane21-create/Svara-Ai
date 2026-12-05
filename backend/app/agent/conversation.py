@@ -380,7 +380,7 @@ def _start_action(database: Database, identifier: str, context: dict, message: s
     if helpful_reply:
         return _reply(database, identifier, "new", context, helpful_reply)
     return _reply(database, identifier, "handoff_offered", context,
-                  "I am not certain about that, so I do not want to guess. I can help with hours, services, availability, bookings, or a human handoff.")
+                  "I do not have confirmed information about that, so I do not want to guess. I can help with hours, services, availability, bookings, or a human handoff.")
 
 
 _ABANDON_PATTERN = re.compile(

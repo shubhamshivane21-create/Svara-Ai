@@ -1,183 +1,169 @@
-# SVARA — Smart Voice Assistant for Reception & Appointments
+# 🎙️ SVARA AI — Voice Receptionist
 
-SVARA is a voice-first AI receptionist prototype for the fictional SVARA
-Service Studio. It answers grounded business questions and performs appointment
-booking, rescheduling, and cancellation through validated backend services.
+> A real-time AI receptionist that listens naturally, answers grounded service questions, manages appointments with verification, and speaks its response back to the customer.
 
-Tagline: Understand. Respond. Take action.
+![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Python-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![Deepgram](https://img.shields.io/badge/Deepgram-Nova--3-13EF93?style=for-the-badge)
+![Gemini](https://img.shields.io/badge/Google_Gemini-AI-4285F4?style=for-the-badge&logo=google)
+![Vercel](https://img.shields.io/badge/Deployed_on-Vercel-black?style=for-the-badge&logo=vercel)
 
-## What works
+## 🌐 Live Demo
 
-- Responsive React experience with an interactive FAQ preview, public demo,
-  microphone/text assistant, and accessible navigation.
-- Microphone capture uses mono audio with browser echo cancellation, noise
-  suppression, and automatic gain control where supported. Audio is streamed
-  over WebSocket to Deepgram Nova-3; live interim transcripts feed the
-  persisted conversation workflow.
-- Spoken replies use server-side ElevenLabs TTS (`POST /speech/synthesize`)
-  when `ELEVENLABS_API_KEY` is configured, and fall back to browser
-  `speechSynthesis` (adjustable voice, pace, volume) if it is unavailable.
-- Live SQLite-backed appointment dashboard with no mock appointment records.
-- Deterministic booking, rescheduling, and cancellation workflows.
-- Explicit confirmation before every booking, reschedule, or cancellation.
-- Booking-reference plus registered-phone verification before changes.
-- Duplicate-slot protection and idempotent booking requests.
-- Local lexical retrieval from the curated FAQ with source-oriented grounding.
-- Honest unknown-answer fallback and a saved simulated human handoff queue.
-- Stdio JSON-RPC MCP adapter that uses the same validated business functions.
-- Stored backend latency/outcome metrics and an honest performance report.
+[https://svara-ai-pi.vercel.app](https://svara-ai-pi.vercel.app)
 
-## Architecture
+## ✨ What SVARA Can Do
 
-Browser microphone -> WebSocket PCM stream -> Deepgram Nova-3 -> persisted
-conversation orchestration -> Gemini-assisted NLU when configured -> validated
-business services -> SQLite -> ElevenLabs TTS or browser speech fallback.
+- Listen continuously through the browser microphone with noise-aware turn detection.
+- Convert speech to text using Deepgram Nova-3 streaming speech recognition.
+- Answer grounded questions about hours, services, prices, address, and policies.
+- Check availability and guide a customer through an appointment booking.
+- Require explicit confirmation before booking, rescheduling, or cancelling.
+- Verify booking reference and phone number before changing an appointment.
+- Speak responses with ElevenLabs TTS, with browser speech as a fallback.
+- Support English (India), with experimental Hindi and Marathi transcription.
+- Offer a safe simulated human-handoff queue when a request is unsupported.
+- Keep signed-in users isolated from each other’s saved appointment records.
 
-The browser never receives provider API keys. Appointment state is confirmed
-by the backend database, not by generated text. The microphone path is
-continuous real-time streaming; the text conversation API is a separate
-fallback path.
+## 🔄 How It Works
 
-## Routes and access
+1. The customer speaks or types a request.
+2. The frontend streams 16 kHz PCM audio over WebSocket.
+3. Deepgram transcribes the speech and detects the completed turn.
+4. SVARA retrieves relevant studio knowledge or runs a validated appointment workflow.
+5. The backend returns an answer and, when configured, ElevenLabs reads it aloud.
 
-- `/`: Product landing page with an interactive FAQ preview connected to the
-  live conversation API.
-- `/signin` and `/signup`: Server-backed email/password registration and
-  sign-in plus Google OAuth. Passwords are Argon2id-hashed, and authentication
-  uses opaque SQLite sessions in HttpOnly cookies.
-- `/demo`: Public judge/demo workspace using synthetic records. It does not
-  imply that a visitor is a signed-in customer.
+```text
+Browser microphone → Deepgram STT → SVARA conversation engine
+                         ↓                    ↓
+                    live transcript     FAQ + validated booking tools
+                                              ↓
+                                   SQLite demo data → ElevenLabs / browser TTS
+```
 
-The public demo remains unauthenticated and synthetic; signing in does not
-change its access or make its demo records customer data.
+## 🛠 Tech Stack
 
-### Google OAuth configuration
+| Layer | Technology |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, CSS |
+| Backend | FastAPI, Python 3.12, WebSockets |
+| Speech to Text | Deepgram Nova-3 streaming API |
+| AI / NLU | Google Gemini with deterministic fallback |
+| Speech Output | ElevenLabs with browser speech fallback |
+| Authentication | Email/password, Google OAuth, Argon2id, HttpOnly sessions |
+| Data | SQLite for local and demo use |
+| Deployment | Vercel Services |
 
-The backend reads `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from the
-project-root `.env`; do not put either credential in frontend code or a
-`VITE_*` variable. The OAuth callback path is `/auth/google/callback`, derived
-from the implemented FastAPI callback route. With the documented local
-development URLs, set these values in Google Cloud Console on a **Web
-application** OAuth client:
+## 📁 Project Structure
 
-- Authorized JavaScript origin: `http://localhost:5173`
-- Authorized redirect URI: `http://localhost:8000/auth/google/callback`
+```text
+Svara-Ai/
+├── frontend/                 # React voice-receptionist UI
+│   ├── src/
+│   └── public/audio/          # AudioWorklet microphone capture
+├── backend/                   # FastAPI service
+│   ├── app/agent/             # Conversation, STT, TTS, FAQ logic
+│   ├── app/mcp/               # Local MCP adapter
+│   ├── knowledge/             # Runtime FAQ bundled with the backend
+│   └── tests/                 # Backend reliability and security tests
+├── tests/                     # Demo scenarios
+├── .env.example               # Safe environment-variable template
+└── vercel.json                # Vercel multi-service routing
+```
 
-The backend defaults `SVARA_PUBLIC_BASE_URL` to `http://localhost:8000` and
-`SVARA_FRONTEND_URL` to `http://localhost:5173`. For deployment, set them to
-the public HTTPS backend and frontend origins, and set
-`SVARA_FRONTEND_ORIGINS` to the comma-separated allowed frontend origins. Add
-the redirect URI formed from that public backend origin plus
-`/auth/google/callback` and the frontend origin to the Google OAuth client.
-Cookies are `Secure` automatically when the configured public backend uses
-HTTPS.
+## ⚙️ Local Setup
 
-## Local run
+### 1. Clone
 
-Requirements: Python 3.12+ and Node.js 20+.
+```bash
+git clone https://github.com/shubhamshivane21-create/Svara-Ai.git
+cd Svara-Ai
+```
 
-From the repository root, start the backend:
+### 2. Configure environment variables
 
-    py -3.12 -m venv .venv
-    .\.venv\Scripts\Activate.ps1
-    .\.venv\Scripts\python.exe -m pip install -r .\backend\requirements.txt
-    $env:PYTHONPATH = (Resolve-Path .\backend)
-    .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir .\backend --reload
+Copy `.env.example` to `.env` and provide only the services you want to use.
 
-In a second PowerShell terminal, start the frontend:
+```env
+GEMINI_API_KEY=your_gemini_key
+DEEPGRAM_API_KEY=your_deepgram_key
+ELEVENLABS_API_KEY=your_elevenlabs_key
+ELEVENLABS_VOICE_ID=your_elevenlabs_voice_id
+GOOGLE_CLIENT_ID=your_google_oauth_client_id
+GOOGLE_CLIENT_SECRET=your_google_oauth_client_secret
+SVARA_SESSION_SECRET=replace_with_a_long_random_value
+```
 
-    Set-Location .\frontend
-    npm install
-    npm run dev
+### 3. Start the backend
 
-Keep both terminals running. Open the Vite URL shown in the second terminal,
-normally http://localhost:5173. API documentation is at
-http://localhost:8000/docs.
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m pip install -r .\backend\requirements.txt
+$env:PYTHONPATH = (Resolve-Path .\backend)
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir .\backend --reload
+```
 
-## Vercel Services deployment
+### 4. Start the frontend
 
-The repository declares two Vercel Services in the root `vercel.json`:
-`frontend` (Vite) is public at `/`; `backend` (FastAPI) is public only through
-`/api/*`. The frontend uses same-domain `/api` requests in production, while
-local development continues to use `localhost:8000`.
+```powershell
+Set-Location .\frontend
+npm install
+npm run dev
+```
 
-Before a production deployment, configure these Vercel environment variables
-for the backend service only: `GEMINI_API_KEY`, `DEEPGRAM_API_KEY`,
-`ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `GOOGLE_CLIENT_ID`,
-`GOOGLE_CLIENT_SECRET`, `SVARA_SESSION_SECRET`, `SVARA_PUBLIC_BASE_URL` as
-`https://<your-domain>`, `SVARA_FRONTEND_URL` as
-`https://<your-domain>`, and `SVARA_FRONTEND_ORIGINS` as
-`https://<your-domain>`. Google OAuth must allow the callback
-`https://<your-domain>/api/auth/google/callback`. Never commit their values.
+Open [http://localhost:5173](http://localhost:5173). API docs are available at [http://localhost:8000/docs](http://localhost:8000/docs).
 
-The current SQLite implementation is suitable for local development only.
-Use a managed Postgres provider such as Neon before treating a Vercel
-deployment as durable, because function-local files are not shared or
-persistent across Vercel instances.
+## 🔐 Google OAuth Setup
 
-## Test
+For local development, register:
 
-From the repository root:
+- Origin: `http://localhost:5173`
+- Callback: `http://localhost:8000/auth/google/callback`
 
-    .\.venv\Scripts\Activate.ps1
-    $env:PYTHONPATH = (Resolve-Path .\backend)
-    python -m pytest .\backend\tests -q
+For the live deployment, register:
 
-Backend tests: `python -m pytest .\backend\tests -q`. The suite covers
-appointment workflows, mocked speech and Google OAuth contracts, password
-registration/login, and session invalidation; it does not measure real-world
-transcription accuracy. See
-`tests/scenarios.md`, `tests/speech_scenarios.md`, and
-`reports/performance_report.md` for the verification boundaries.
+- Origin: `https://svara-ai-pi.vercel.app`
+- Callback: `https://svara-ai-pi.vercel.app/api/auth/google/callback`
 
-## Safety guarantees
+## 🚀 Vercel Deployment
 
-- No success message is returned until the SQLite mutation succeeds.
-- Active slots are protected by a partial unique index on (date, time) for `booked` rows, so cancelled history never blocks a slot.
-- Booking retries with the same idempotency key do not create a second record.
-- Existing appointments require reference-plus-phone ownership verification.
-- A true explicit confirmation is required at every mutation boundary.
-- Unknown FAQ questions are not answered from invented information.
-- Passwords are stored only as Argon2id hashes. Session identifiers are
-  random, stored as hashes in SQLite, and invalidated on sign-out.
-- Authentication mutations require a same-site CSRF token and an allowed
-  browser origin. Google authorization state is one-time and browser-bound;
-  Google ID tokens are verified server-side for signature, audience, issuer,
-  expiry, and verified email.
+The project deploys as two Vercel Services:
 
-## MCP adapter
+- `frontend` is public at `/`.
+- `backend` is reached only through `/api/*`.
 
-The dependency-free local stdio JSON-RPC server is backend/app/mcp/server.py.
-It supports initialize, tools/list, and tools/call for FAQ search,
-availability, verification, booking, rescheduling, cancellation, and simulated
-handoff.
+Add the environment variables above in Vercel Project Settings. Also set:
 
-Run it from the repository root:
+```env
+SVARA_PUBLIC_BASE_URL=https://your-domain.vercel.app
+SVARA_FRONTEND_URL=https://your-domain.vercel.app
+SVARA_FRONTEND_ORIGINS=https://your-domain.vercel.app
+SVARA_DB_PATH=/tmp/svara.db
+```
 
-    $env:PYTHONPATH = (Resolve-Path .\backend)
-    python -m app.mcp.server
+`/tmp` keeps the demo running on Vercel but is not permanent storage. Connect a managed PostgreSQL database such as Neon before using SVARA for persistent customer data.
 
-## Demo
+## ✅ Safety and Reliability
 
-Use DEMO_RUNBOOK.md for the two-minute walkthrough. The seeded synthetic
-booking is SVR-DEMO01, registered to +919876543210. It is demo-only data.
+- No appointment action succeeds until the backend confirms the database change.
+- Confirmation is required for every booking, reschedule, and cancellation.
+- Appointment updates require booking-reference and phone verification.
+- Each account sees only its own saved records.
+- Unknown requests do not receive invented studio information.
+- Provider keys stay on the backend and never reach browser code.
 
-## Honest limitations
+## 🧪 Verification
 
-- Conversation state is persisted. When configured, Gemini assists intent
-  classification and field extraction; it does not generate tool calls or
-  commit appointment changes. Validated backend functions perform every
-  appointment mutation.
-- FAQ retrieval is lexical token-overlap retrieval with light stemming, a small synonym map (including a few Hinglish words) and a minimum-overlap/coverage threshold so unrelated questions fall through to the handoff offer. It is not embedding/vector RAG, and Hindi/Marathi understanding is limited to those few keywords.
-- English (India) is the fully supported voice experience. Hindi and Marathi
-  are experimental transcription choices; replies remain text-first when a
-  matching playback voice is unavailable. Browser microphone support depends
-  on permission; text input remains the fallback. Audio is streamed to
-  Deepgram through the backend, and provider keys never reach the browser.
-- Real speech accuracy has not been measured. The test plan uses synthetic
-  phrases and does not claim an accuracy percentage.
-- ElevenLabs TTS depends on the account plan; on a 402 response the backend
-  retries with a free premade voice, and the UI falls back to browser speech.
-- Human handoff is a persisted simulated queue, not a staffed live transfer.
-- Token, paid-voice usage, and cost are not measured because no metered
-  usage accounting is connected to the provider calls.
+```powershell
+$env:PYTHONPATH = (Resolve-Path .\backend)
+python -m pytest .\backend\tests -q
+
+Set-Location .\frontend
+npm run build
+```
+
+---
+
+Built for a voice-agent hackathon using React, FastAPI, Deepgram, Gemini, ElevenLabs, and Vercel.

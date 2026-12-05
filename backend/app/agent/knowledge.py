@@ -3,8 +3,12 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 
-FAQ_PATH = Path(__file__).resolve().parents[3] / "knowledge" / "business_faq.md"
-UPLOADS_DIR = Path(__file__).resolve().parents[3] / "knowledge" / "uploads"
+# Runtime knowledge must live inside the backend service. Vercel services are
+# built independently, so repository-root assets are not guaranteed to be in
+# the deployed FastAPI function bundle.
+KNOWLEDGE_DIR = Path(__file__).resolve().parents[2] / "knowledge"
+FAQ_PATH = KNOWLEDGE_DIR / "business_faq.md"
+UPLOADS_DIR = KNOWLEDGE_DIR / "uploads"
 STOP_WORDS = {
     "a", "an", "and", "are", "can", "could", "do", "does", "for", "how", "i", "is", "it", "me", "of", "on", "the",
     "to", "what", "when", "where", "which", "who", "with", "would", "you", "your", "there", "this", "that", "any",
