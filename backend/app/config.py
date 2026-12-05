@@ -53,7 +53,11 @@ def get_settings() -> Settings:
     # Vercel functions can write only to /tmp. A managed database must be used
     # for durable production records, but this keeps the hackathon demo healthy
     # when no external database has been configured yet.
-    default_database_path = "/tmp/svara.db" if os.getenv("VERCEL") else "svara.db"
+    is_vercel = any(
+        os.getenv(name)
+        for name in ("VERCEL", "VERCEL_ENV", "VERCEL_URL", "VERCEL_REGION")
+    )
+    default_database_path = "/tmp/svara.db" if is_vercel else "svara.db"
     database_path = Path(os.getenv("SVARA_DB_PATH", default_database_path))
     if not database_path.is_absolute():
         database_path = PROJECT_ROOT / database_path
