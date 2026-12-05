@@ -34,6 +34,26 @@ LABELS = {
 }
 
 
+def _human_helpful_reply(message: str) -> str | None:
+    """Handle ordinary conversational turns without inventing business facts."""
+    text = message.strip().lower()
+    if re.fullmatch(r"(?:thanks|thank you|thankyou|thx)[!. ]*", text):
+        return "You're welcome. I can help with studio hours, services, availability, bookings, or a human handoff."
+    if re.fullmatch(r"(?:bye|goodbye|see you|that is all)[!. ]*", text):
+        return "You're welcome. Take care, and feel free to return whenever you need help with an appointment."
+    if re.search(r"\b(who are you|what can you do|how can you help)\b", text):
+        return (
+            "I am SVARA, the SVARA Service Studio receptionist. I can answer documented studio questions, "
+            "check availability, help book an appointment, and safely manage an existing booking after verification."
+        )
+    if re.search(r"\b(urgent\w*|emergency|as soon as possible|right away)\b", text):
+        return (
+            "I understand this is urgent. I can check the earliest available appointment now. "
+            "For a repair quote, the studio needs to diagnose the device first."
+        )
+    return None
+
+
 def _id() -> str:
     return f"conv_{secrets.token_urlsafe(12)}"
 
@@ -356,8 +376,11 @@ def _start_action(database: Database, identifier: str, context: dict, message: s
     answer = grounded_answer(message)
     if answer:
         return _reply(database, identifier, "new", context, answer["answer"])
+    helpful_reply = _human_helpful_reply(message)
+    if helpful_reply:
+        return _reply(database, identifier, "new", context, helpful_reply)
     return _reply(database, identifier, "handoff_offered", context,
-                  "I do not have that information in the SVARA Service Studio FAQ. Reply human handoff to create a simulated support request.")
+                  "I am not certain about that, so I do not want to guess. I can help with hours, services, availability, bookings, or a human handoff.")
 
 
 _ABANDON_PATTERN = re.compile(

@@ -404,11 +404,24 @@ function ReceptionistDemo() {
         let turnSpeechFrames = 0;
         let localTurnActive = false;
         let lastTurnSpeechAt = 0;
+        let lastFlushAt = 0;
+        const recentRoomLevels: number[] = [];
 
         const handleAudioFrame = (rms: number, pcm: ArrayBuffer | null) => {
+          // Learn a conservative room-noise floor from the quietest recent
+          // frames. Do not keep raising it while a person is talking: doing so
+          // would make ordinary speech look like permanent background noise.
+          if (!localTurnActive && !mutedRef.current) {
+            recentRoomLevels.push(rms);
+            if (recentRoomLevels.length > 30) recentRoomLevels.shift();
+            const sortedLevels = [...recentRoomLevels].sort((a, b) => a - b);
+            const lowPercentile = sortedLevels[Math.floor((sortedLevels.length - 1) * 0.2)] ?? rms;
+            noiseFloor = noiseFloor * 0.82 + lowPercentile * 0.18;
+          }
+
           const speechThreshold = Math.max(DEFAULT_VAD_CONFIG.minSpeechRms, noiseFloor * DEFAULT_VAD_CONFIG.noiseMultiplier);
           const isSpeechFrame = !mutedRef.current && rms >= speechThreshold;
-          const turnSpeechThreshold = Math.max(0.025, noiseFloor * 3);
+          const turnSpeechThreshold = speechThreshold;
           const isTurnSpeech = !mutedRef.current && rms >= turnSpeechThreshold;
           const now = performance.now();
 
@@ -417,22 +430,20 @@ function ReceptionistDemo() {
           // remote endpoint detector from observing a clean silence boundary.
           if (isTurnSpeech) {
             turnSpeechFrames += 1;
-            if (turnSpeechFrames >= 3) {
+            if (turnSpeechFrames >= 2) {
               localTurnActive = true;
               lastTurnSpeechAt = now;
             }
           } else {
             turnSpeechFrames = 0;
-            if (localTurnActive && now - lastTurnSpeechAt >= 900) {
+            if (localTurnActive && now - lastTurnSpeechAt >= 800 && now - lastFlushAt >= 1000) {
               localTurnActive = false;
+              lastFlushAt = now;
+              recentRoomLevels.length = 0;
               if (ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ type: "flush" }));
               }
             }
-          }
-
-          if (!mutedRef.current && !isSpeechFrame && voiceStateRef.current !== "speaking") {
-            noiseFloor = noiseFloor * 0.94 + rms * 0.06;
           }
 
           const normalizedLevel = mutedRef.current ? 0 : isSpeechFrame ? Math.min(1, rms * 8) : Math.min(0.18, rms * 3);

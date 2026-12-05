@@ -1,6 +1,7 @@
 import pytest
 
 from app.agent.knowledge import grounded_answer
+from app.agent.conversation import _human_helpful_reply
 
 OUT_OF_KB = [
     "What is the capital of France?",
@@ -64,3 +65,9 @@ def test_twilio_twiml_endpoint_returns_stream_xml():
     assert "application/xml" in response.headers["content-type"]
     assert "<Stream" in response.text
     assert "/ws/telephony/twilio" in response.text
+
+
+def test_receptionist_handles_small_talk_without_making_up_studio_details():
+    assert "You're welcome" in (_human_helpful_reply("Thanks!") or "")
+    assert "earliest available appointment" in (_human_helpful_reply("I need help urgently") or "")
+    assert _human_helpful_reply("Do you offer overnight repair?") is None

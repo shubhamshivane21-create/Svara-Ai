@@ -10,8 +10,11 @@ export type VadConfig = {
 };
 
 export const DEFAULT_VAD_CONFIG: VadConfig = {
-  minSpeechRms: 0.012,
-  noiseMultiplier: 2.0,
+  // The browser's echo cancellation and auto-gain leave a small, steady RMS
+  // even in a quiet room. These values deliberately sit above that floor but
+  // still preserve normal conversational speech.
+  minSpeechRms: 0.018,
+  noiseMultiplier: 2.25,
   bargeInMinRms: 0.036,
   bargeInNoiseMultiplier: 3.0,
   bargeInConsecutiveFrames: 4,
