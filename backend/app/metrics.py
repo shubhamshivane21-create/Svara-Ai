@@ -12,23 +12,28 @@ def elapsed_ms(start: float) -> float:
 def record_event(database: Database, *, event_type: str, conversation_id: str | None,
                  action: str | None, outcome: str, duration_ms: float,
                  error_category: str | None = None, tokens_used: int | None = None,
-                 voice_seconds: float | None = None, estimated_cost_inr: float | None = None) -> None:
+                 voice_seconds: float | None = None, estimated_cost_inr: float | None = None,
+                 owner_user_id: int | None = None) -> None:
     with database.connect() as connection:
         connection.execute(
             """INSERT INTO metrics_events
             (event_type, conversation_id, action, outcome, duration_ms, error_category,
-             tokens_used, voice_seconds, estimated_cost_inr)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+             tokens_used, voice_seconds, estimated_cost_inr, owner_user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (event_type, conversation_id, action, outcome, duration_ms, error_category,
-             tokens_used, voice_seconds, estimated_cost_inr),
+             tokens_used, voice_seconds, estimated_cost_inr, owner_user_id),
         )
 
 
-def metrics_summary(database: Database) -> dict:
-    with database.connect() as connection:
-        rows = connection.execute(
-            "SELECT duration_ms, outcome FROM metrics_events WHERE event_type = 'conversation_turn'"
-        ).fetchall()
+def metrics_summary(database: Database, owner_user_id: int | None) -> dict:
+    if owner_user_id is None:
+        rows = []
+    else:
+        with database.connect() as connection:
+            rows = connection.execute(
+                "SELECT duration_ms, outcome FROM metrics_events WHERE event_type = 'conversation_turn' AND owner_user_id = ?",
+                (owner_user_id,),
+            ).fetchall()
     durations = sorted(row["duration_ms"] for row in rows)
     total = len(durations)
     successful = sum(1 for row in rows if row["outcome"] == "success")

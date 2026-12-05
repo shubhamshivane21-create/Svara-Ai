@@ -768,6 +768,19 @@ html[data-theme="light"] .section-heading > p:last-child,
 html[data-theme="light"] .privacy-section > p,
 html[data-theme="light"] .access-story > p:not(.eyebrow) { color: #52685e; }
 html[data-theme="light"] .auth-options input { background: #f7f8f3; color: #203a32; border-color: #d6ddd4; }
+
+/* Paper theme: dashboard detail text needs the same contrast as headings. */
+html[data-theme="light"] .composer label,
+html[data-theme="light"] .dashboard-handoff-note { color: #52685e; }
+html[data-theme="light"] .dashboard-handoff strong { color: #27483c; }
+html[data-theme="light"] .dashboard-handoff span { color: #375b4d; }
+html[data-theme="light"] .dashboard-handoff small { color: #5a7065; }
+html[data-theme="light"] .dashboard-handoff em { background: #e3f0e4; color: #28653f; }
+html[data-theme="light"] .provider-list article { background: #fffefa; border-color: #d6e0d4; }
+html[data-theme="light"] .provider-list b { color: #284b3e; }
+html[data-theme="light"] .provider-list small { color: #5a7065; }
+html[data-theme="light"] .provider-on { color: #287044; }
+html[data-theme="light"] .provider-off { color: #985a34; }
 html[data-theme="light"] .auth-options button { background: #f7f8f3; color: #203a32; border-color: #d6ddd4; }
 html[data-theme="light"] .auth-mode-tabs button { background: #eef2ea; color: #52685e; border-color: #d6ddd4; }
 html[data-theme="light"] .auth-mode-tabs button.active { background: #21463b; color: #fff; border-color: #21463b; }

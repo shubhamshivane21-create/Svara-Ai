@@ -22,7 +22,7 @@ from .schemas import (AvailabilityRequest, BookingRequest, CancellationRequest, 
 from .services import (BusinessRuleError, NotFoundOrUnauthorizedError, book_appointment, cancel_appointment,
                        check_availability, list_appointments, reschedule_appointment, seed_demo_data, verify_customer)
 from .metrics import elapsed_ms, metrics_summary, record_event
-from .auth import router as auth_router
+from .auth import optional_current_user, router as auth_router, websocket_current_user_id
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
 
@@ -73,7 +73,7 @@ def health() -> dict:
 
 @app.websocket("/ws/voice")
 async def realtime_voice_socket(websocket: WebSocket) -> None:
-    await handle_voice_websocket(websocket, database)
+    await handle_voice_websocket(websocket, database, websocket_current_user_id(websocket, database))
 
 
 @app.post("/telephony/twilio/voice")
@@ -173,16 +173,18 @@ async def speech_synthesis(request: SpeechSynthesisRequest) -> Response:
 
 
 @app.post("/conversations/turn", response_model=ConversationTurnResponse)
-def conversation_turn(request: ConversationTurnRequest, db: Database = Depends(get_database)) -> dict:
+def conversation_turn(request: ConversationTurnRequest, db: Database = Depends(get_database),
+                      user: dict | None = Depends(optional_current_user)) -> dict:
     started = perf_counter()
     try:
-        reply = process_turn(db, request.conversation_id, request.message)
+        owner_user_id = user["id"] if user else None
+        reply = process_turn(db, request.conversation_id, request.message, owner_user_id=owner_user_id)
         record_event(db, event_type="conversation_turn", conversation_id=reply["conversation_id"],
-                     action=reply.get("pending_action"), outcome="success", duration_ms=elapsed_ms(started))
+                     action=reply.get("pending_action"), outcome="success", duration_ms=elapsed_ms(started), owner_user_id=owner_user_id)
         return reply
     except ValueError as error:
         record_event(db, event_type="conversation_turn", conversation_id=request.conversation_id,
-                     action=None, outcome="failure", duration_ms=elapsed_ms(started), error_category="validation")
+                     action=None, outcome="failure", duration_ms=elapsed_ms(started), error_category="validation", owner_user_id=user["id"] if user else None)
         raise bad_request(error)
 
 
@@ -206,18 +208,18 @@ def upload_knowledge_document(request: KnowledgeDocumentUploadRequest) -> dict:
 
 
 @app.get("/appointments")
-def appointment_dashboard(db: Database = Depends(get_database)) -> dict:
-    return {"appointments": list_appointments(db)}
+def appointment_dashboard(db: Database = Depends(get_database), user: dict | None = Depends(optional_current_user)) -> dict:
+    return {"appointments": list_appointments(db, user["id"] if user else None)}
 
 
 @app.get("/metrics/summary")
-def performance_metrics(db: Database = Depends(get_database)) -> dict:
-    return metrics_summary(db)
+def performance_metrics(db: Database = Depends(get_database), user: dict | None = Depends(optional_current_user)) -> dict:
+    return metrics_summary(db, user["id"] if user else None)
 
 
 @app.get("/handoffs")
-def handoffs(db: Database = Depends(get_database)) -> dict:
-    return {"handoffs": list_handoffs(db), "mode": "simulated queue"}
+def handoffs(db: Database = Depends(get_database), user: dict | None = Depends(optional_current_user)) -> dict:
+    return {"handoffs": list_handoffs(db, user["id"] if user else None), "mode": "simulated queue"}
 
 
 @app.post("/appointments/availability")
@@ -229,33 +231,33 @@ def availability(request: AvailabilityRequest, db: Database = Depends(get_databa
 
 
 @app.post("/appointments", status_code=status.HTTP_201_CREATED)
-def create_appointment(request: BookingRequest, db: Database = Depends(get_database)) -> dict:
+def create_appointment(request: BookingRequest, db: Database = Depends(get_database), user: dict | None = Depends(optional_current_user)) -> dict:
     try:
         return book_appointment(db, customer_name=request.customer_name, phone=request.phone, service=request.service,
                                 appointment_date=request.appointment_date, appointment_time=request.appointment_time,
-                                idempotency_key=request.idempotency_key)
+                                idempotency_key=request.idempotency_key, owner_user_id=user["id"] if user else None)
     except BusinessRuleError as error:
         raise bad_request(error)
 
 
 @app.post("/appointments/verify")
-def verify(request: VerificationRequest, db: Database = Depends(get_database)) -> dict:
-    return {"verified": verify_customer(db, request.booking_reference, request.phone)}
+def verify(request: VerificationRequest, db: Database = Depends(get_database), user: dict | None = Depends(optional_current_user)) -> dict:
+    return {"verified": verify_customer(db, request.booking_reference, request.phone, user["id"] if user else None)}
 
 
 @app.post("/appointments/reschedule")
-def reschedule(request: RescheduleRequest, db: Database = Depends(get_database)) -> dict:
+def reschedule(request: RescheduleRequest, db: Database = Depends(get_database), user: dict | None = Depends(optional_current_user)) -> dict:
     try:
         return reschedule_appointment(db, booking_reference=request.booking_reference, phone=request.phone,
-                                      new_date=request.new_date, new_time=request.new_time)
+                                       new_date=request.new_date, new_time=request.new_time, owner_user_id=user["id"] if user else None)
     except (BusinessRuleError, NotFoundOrUnauthorizedError) as error:
         raise bad_request(error)
 
 
 @app.post("/appointments/cancel")
-def cancel(request: CancellationRequest, db: Database = Depends(get_database)) -> dict:
+def cancel(request: CancellationRequest, db: Database = Depends(get_database), user: dict | None = Depends(optional_current_user)) -> dict:
     try:
-        return cancel_appointment(db, booking_reference=request.booking_reference, phone=request.phone)
+        return cancel_appointment(db, booking_reference=request.booking_reference, phone=request.phone, owner_user_id=user["id"] if user else None)
     except NotFoundOrUnauthorizedError as error:
         raise bad_request(error)
 

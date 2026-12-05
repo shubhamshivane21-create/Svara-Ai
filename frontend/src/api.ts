@@ -34,8 +34,12 @@ export type AuthUser = { id: number; email: string; name: string | null };
 export type AuthSession = { user: AuthUser | null; csrf_token: string };
 export type AuthResult = { user: AuthUser; csrf_token: string };
 
-const localHost = window.location.hostname === "localhost" ? "localhost" : "127.0.0.1";
-const apiBase = import.meta.env.VITE_API_BASE_URL || `${window.location.protocol}//${localHost}:8000`;
+// Vite may listen on IPv6 localhost while the FastAPI development server listens
+// on IPv4. Use the loopback address for the local API to keep HTTP and WebSocket
+// voice connections on the same reachable stack.
+const browserHost = window.location.hostname;
+const backendHost = ["localhost", "::1", "127.0.0.1"].includes(browserHost) ? "127.0.0.1" : browserHost;
+const apiBase = import.meta.env.VITE_API_BASE_URL || `${window.location.protocol}//${backendHost}:8000`;
 export const wsBase = apiBase.replace(/^http/, "ws");
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {

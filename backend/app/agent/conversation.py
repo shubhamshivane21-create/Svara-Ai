@@ -38,16 +38,16 @@ def _id() -> str:
     return f"conv_{secrets.token_urlsafe(12)}"
 
 
-def _new(database: Database) -> str:
+def _new(database: Database, owner_user_id: int | None) -> str:
     identifier = _id()
     with database.connect() as connection:
-        connection.execute("INSERT INTO conversations (id, state, context_json) VALUES (?, 'new', '{}')", (identifier,))
+        connection.execute("INSERT INTO conversations (id, state, context_json, owner_user_id) VALUES (?, 'new', '{}', ?)", (identifier, owner_user_id))
     return identifier
 
 
-def _load(database: Database, identifier: str) -> tuple[str, dict]:
+def _load(database: Database, identifier: str, owner_user_id: int | None) -> tuple[str, dict]:
     with database.connect() as connection:
-        row = connection.execute("SELECT state, context_json FROM conversations WHERE id = ?", (identifier,)).fetchone()
+        row = connection.execute("SELECT state, context_json FROM conversations WHERE id = ? AND owner_user_id IS ?", (identifier, owner_user_id)).fetchone()
     if not row:
         raise ValueError("Conversation not found. Start a new conversation.")
     return row["state"], json.loads(row["context_json"])
@@ -230,7 +230,7 @@ def _collect_change(database: Database, identifier: str, context: dict, message:
     return _reply(database, identifier, f"awaiting_{action}_confirmation", context, text, action)
 
 
-def _confirm(database: Database, identifier: str, state: str, context: dict, message: str) -> dict:
+def _confirm(database: Database, identifier: str, state: str, context: dict, message: str, owner_user_id: int | None) -> dict:
     cleaned_message = re.sub(r"[.!]", "", message.strip().lower())
     if cleaned_message not in CONFIRMATIONS:
         updates = _details(message)
@@ -245,14 +245,14 @@ def _confirm(database: Database, identifier: str, state: str, context: dict, mes
         if state == "awaiting_booking_confirmation":
             result = book_appointment(database, customer_name=context["customer_name"], phone=context["phone"],
                                       service=context["service"], appointment_date=date.fromisoformat(context["appointment_date"]),
-                                      appointment_time=context["appointment_time"], idempotency_key=context["idempotency_key"])
+                                      appointment_time=context["appointment_time"], idempotency_key=context["idempotency_key"], owner_user_id=owner_user_id)
             text = f"Booked successfully. Your booking reference is {result['booking_reference']}."
         elif state == "awaiting_reschedule_confirmation":
             result = reschedule_appointment(database, booking_reference=context["booking_reference"], phone=context["phone"],
-                                            new_date=date.fromisoformat(context["appointment_date"]), new_time=context["appointment_time"])
+                                            new_date=date.fromisoformat(context["appointment_date"]), new_time=context["appointment_time"], owner_user_id=owner_user_id)
             text = f"Rescheduled successfully to {result['appointment_date']} at {result['appointment_time']}."
         else:
-            result = cancel_appointment(database, booking_reference=context["booking_reference"], phone=context["phone"])
+            result = cancel_appointment(database, booking_reference=context["booking_reference"], phone=context["phone"], owner_user_id=owner_user_id)
             text = f"Cancelled successfully. Booking reference: {result['booking_reference']}."
         return _reply(database, identifier, "completed", context, text, completed=True)
     except (BusinessRuleError, NotFoundOrUnauthorizedError, ValueError) as error:
@@ -260,7 +260,7 @@ def _confirm(database: Database, identifier: str, state: str, context: dict, mes
                       f"I could not complete that request: {error}. No success has been confirmed.")
 
 
-def _start_action(database: Database, identifier: str, context: dict, message: str, intent: str) -> dict:
+def _start_action(database: Database, identifier: str, context: dict, message: str, intent: str, owner_user_id: int | None) -> dict:
     """Route a new actionable request, including one made after an FAQ fallback."""
     if intent == "greeting":
         intro = _details(message, use_llm=False)
@@ -339,7 +339,7 @@ def _start_action(database: Database, identifier: str, context: dict, message: s
                       f"I can help {intent}. Please provide your booking reference and registered phone" +
                       (", then the new date and time." if intent == "reschedule" else "."))
     if intent == "handoff":
-        handoff = request_handoff(database, conversation_id=identifier, reason="Customer requested a human handoff.")
+        handoff = request_handoff(database, conversation_id=identifier, reason="Customer requested a human handoff.", owner_user_id=owner_user_id)
         return _reply(database, identifier, "completed", {},
                       f"I created handoff request {handoff['handoff_reference']}. This is a simulated queue, not a live call transfer.",
                       completed=True)
@@ -426,10 +426,10 @@ def _detect_intent_switch(state: str, message: str) -> tuple[str, str] | None:
     return None
 
 
-def process_turn(database: Database, conversation_id: str | None, message: str, turn_id: str | None = None) -> dict:
+def process_turn(database: Database, conversation_id: str | None, message: str, turn_id: str | None = None, owner_user_id: int | None = None) -> dict:
     started = perf_counter()
-    identifier = conversation_id or _new(database)
-    state, context = _load(database, identifier)
+    identifier = conversation_id or _new(database, owner_user_id)
+    state, context = _load(database, identifier, owner_user_id)
     _event(database, identifier, "user", message)
     t_cls_start = perf_counter()
     if state in {"new", "handoff_offered", "completed", "action_error"}:
@@ -437,7 +437,7 @@ def process_turn(database: Database, conversation_id: str | None, message: str, 
         # trap that request in the handoff fallback or force a browser refresh.
         intent = classify_intent(message).name
         classify_ms = (perf_counter() - t_cls_start) * 1000
-        result = _start_action(database, identifier, context, message, intent)
+        result = _start_action(database, identifier, context, message, intent, owner_user_id)
     elif state in {
         "collecting_booking",
         "collecting_reschedule",
@@ -461,7 +461,7 @@ def process_turn(database: Database, conversation_id: str | None, message: str, 
                 )
             else:
                 clean_context = _reset_flow_context(context) if new_intent == "faq" else context
-                result = _start_action(database, identifier, clean_context, target_message, new_intent)
+                result = _start_action(database, identifier, clean_context, target_message, new_intent, owner_user_id)
         elif state == "collecting_booking":
             intent = state
             result = _collect_booking(database, identifier, context, message)
@@ -473,7 +473,7 @@ def process_turn(database: Database, conversation_id: str | None, message: str, 
             result = _collect_change(database, identifier, context, message, "cancel")
         else:
             intent = state
-            result = _confirm(database, identifier, state, context, message)
+            result = _confirm(database, identifier, state, context, message, owner_user_id)
     else:
         intent = state
         classify_ms = 0.0

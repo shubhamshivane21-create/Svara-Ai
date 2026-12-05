@@ -55,7 +55,7 @@ def deepgram_stream_params(raw_language: str, settings) -> dict[str, str]:
     }
 
 
-async def handle_voice_websocket(websocket: WebSocket, database: Database) -> None:
+async def handle_voice_websocket(websocket: WebSocket, database: Database, owner_user_id: int | None = None) -> None:
     await websocket.accept()
     settings = get_settings()
     if not settings.deepgram_api_key:
@@ -157,7 +157,7 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
         logger.info("Voice turn started: turn_id=%s conv=%s chars=%d", turn_id, conversation_id, len(clean))
         await safe_send({"type": "state", "state": "thinking", "turn_id": turn_id})
         try:
-            reply = await run_in_threadpool(process_turn, database, conversation_id, clean, turn_id)
+            reply = await run_in_threadpool(process_turn, database, conversation_id, clean, turn_id, owner_user_id)
             conversation_id = reply["conversation_id"]
             duration = elapsed_ms(started)
             record_event(
@@ -167,6 +167,7 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
                 action=reply.get("pending_action"),
                 outcome="success",
                 duration_ms=duration,
+                owner_user_id=owner_user_id,
             )
             logger.info("Voice turn text ready: turn_id=%s conv=%s state=%s turn_ms=%.1f", turn_id, conversation_id, reply["state"], duration)
             await safe_send({
@@ -194,6 +195,7 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database) -> No
                 outcome="failure",
                 duration_ms=elapsed_ms(started),
                 error_category="realtime_error",
+                owner_user_id=owner_user_id,
             )
             await safe_send({"type": "error", "detail": f"Voice processing error: {exc}"})
             await safe_send({"type": "state", "state": "listening"})

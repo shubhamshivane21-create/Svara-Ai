@@ -162,19 +162,10 @@ export default function LandingPage() {
               </a>
               <a className="button button-light" href="/demo">Explore Live Demo</a>
               {!user && (
-                <button
-                  type="button"
-                  className="button saas-google-cta"
-                  onClick={() => {
-                    if (authBusy) return;
-                    setAuthBusy(true);
-                    window.location.assign(googleSignInUrl());
-                  }}
-                  disabled={authBusy}
-                >
+                <a className="button saas-google-cta" href="/signup">
                   <GoogleIcon />
-                  <span>Sign in with Google</span>
-                </button>
+                  <span>Continue with Google</span>
+                </a>
               )}
             </div>
             <div className="saas-pill-strip" aria-label="Included capabilities">

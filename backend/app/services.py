@@ -98,7 +98,7 @@ def _event(connection: sqlite3.Connection, appointment_id: int, event_type: str,
     )
 
 
-def book_appointment(database: Database, *, customer_name: str, phone: str, service: str, appointment_date: date, appointment_time: str, idempotency_key: str) -> dict:
+def book_appointment(database: Database, *, customer_name: str, phone: str, service: str, appointment_date: date, appointment_time: str, idempotency_key: str, owner_user_id: int | None = None) -> dict:
     service = normalize_service(service)
     appointment_time = validate_slot(appointment_date, appointment_time)
     with database.connect() as connection:
@@ -112,9 +112,9 @@ def book_appointment(database: Database, *, customer_name: str, phone: str, serv
         try:
             cursor = connection.execute(
                 """INSERT INTO appointments
-                (booking_reference, customer_id, service, appointment_date, appointment_time, status, idempotency_key)
-                VALUES (?, ?, ?, ?, ?, 'booked', ?)""",
-                (reference, customer_id, service, appointment_date.isoformat(), appointment_time, idempotency_key),
+                (booking_reference, customer_id, service, appointment_date, appointment_time, status, idempotency_key, owner_user_id)
+                VALUES (?, ?, ?, ?, ?, 'booked', ?, ?)""",
+                (reference, customer_id, service, appointment_date.isoformat(), appointment_time, idempotency_key, owner_user_id),
             )
         except sqlite3.IntegrityError as error:
             raise BusinessRuleError("That slot was just taken. Please choose another available time.") from error
@@ -122,31 +122,33 @@ def book_appointment(database: Database, *, customer_name: str, phone: str, serv
     return {"booking_reference": reference, "status": "booked", "idempotent_replay": False}
 
 
-def verify_customer(database: Database, booking_reference: str, phone: str) -> bool:
+def verify_customer(database: Database, booking_reference: str, phone: str, owner_user_id: int | None = None) -> bool:
     with database.connect() as connection:
         row = connection.execute(
             """SELECT 1 FROM appointments a JOIN customers c ON c.id = a.customer_id
-            WHERE a.booking_reference = ? AND c.phone = ? AND a.status = 'booked'""",
-            (booking_reference.strip().upper(), phone),
+            WHERE a.booking_reference = ? AND c.phone = ? AND a.status = 'booked'
+              AND a.owner_user_id IS ?""",
+            (booking_reference.strip().upper(), phone, owner_user_id),
         ).fetchone()
     return bool(row)
 
 
-def _owned_appointment(connection: sqlite3.Connection, booking_reference: str, phone: str) -> sqlite3.Row:
+def _owned_appointment(connection: sqlite3.Connection, booking_reference: str, phone: str, owner_user_id: int | None) -> sqlite3.Row:
     row = connection.execute(
         """SELECT a.* FROM appointments a JOIN customers c ON c.id = a.customer_id
-        WHERE a.booking_reference = ? AND c.phone = ? AND a.status = 'booked'""",
-        (booking_reference.strip().upper(), phone),
+        WHERE a.booking_reference = ? AND c.phone = ? AND a.status = 'booked'
+          AND a.owner_user_id IS ?""",
+        (booking_reference.strip().upper(), phone, owner_user_id),
     ).fetchone()
     if not row:
         raise NotFoundOrUnauthorizedError("We could not verify that booking reference and phone number.")
     return row
 
 
-def reschedule_appointment(database: Database, *, booking_reference: str, phone: str, new_date: date, new_time: str) -> dict:
+def reschedule_appointment(database: Database, *, booking_reference: str, phone: str, new_date: date, new_time: str, owner_user_id: int | None = None) -> dict:
     new_time = validate_slot(new_date, new_time)
     with database.connect() as connection:
-        appointment = _owned_appointment(connection, booking_reference, phone)
+        appointment = _owned_appointment(connection, booking_reference, phone, owner_user_id)
         if appointment["appointment_date"] == new_date.isoformat() and appointment["appointment_time"] == new_time:
             raise BusinessRuleError("The new slot is the same as the current appointment.")
         try:
@@ -160,23 +162,27 @@ def reschedule_appointment(database: Database, *, booking_reference: str, phone:
     return {"booking_reference": appointment["booking_reference"], "status": "booked", "appointment_date": new_date.isoformat(), "appointment_time": new_time}
 
 
-def cancel_appointment(database: Database, *, booking_reference: str, phone: str) -> dict:
+def cancel_appointment(database: Database, *, booking_reference: str, phone: str, owner_user_id: int | None = None) -> dict:
     with database.connect() as connection:
-        appointment = _owned_appointment(connection, booking_reference, phone)
+        appointment = _owned_appointment(connection, booking_reference, phone, owner_user_id)
         connection.execute("UPDATE appointments SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ?", (appointment["id"],))
         _event(connection, appointment["id"], "cancelled", {})
     return {"booking_reference": appointment["booking_reference"], "status": "cancelled"}
 
 
-def list_appointments(database: Database) -> list[dict]:
-    """Return only demo-dashboard fields from the authoritative SQLite records."""
+def list_appointments(database: Database, owner_user_id: int | None) -> list[dict]:
+    """Return only records owned by the signed-in account, never global demo data."""
+    if owner_user_id is None:
+        return []
     with database.connect() as connection:
         rows = connection.execute(
             """SELECT a.booking_reference, c.name AS customer_name, a.service,
                       a.appointment_date, a.appointment_time, a.status
                FROM appointments a
                JOIN customers c ON c.id = a.customer_id
-               ORDER BY a.appointment_date, a.appointment_time"""
+               WHERE a.owner_user_id = ?
+               ORDER BY a.appointment_date, a.appointment_time""",
+            (owner_user_id,),
         ).fetchall()
     return [dict(row) for row in rows]
 

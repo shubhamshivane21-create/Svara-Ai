@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS appointments (
     status TEXT NOT NULL CHECK (status IN ('booked', 'cancelled')),
     idempotency_key TEXT UNIQUE,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -39,6 +40,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     state TEXT NOT NULL,
     context_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -58,6 +60,7 @@ CREATE TABLE IF NOT EXISTS handoff_requests (
     conversation_summary TEXT NOT NULL,
     contact_preference TEXT,
     status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'closed')),
+    owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -72,6 +75,7 @@ CREATE TABLE IF NOT EXISTS metrics_events (
     tokens_used INTEGER,
     voice_seconds REAL,
     estimated_cost_inr REAL,
+    owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -177,4 +181,16 @@ class Database:
                 connection.execute("ALTER TABLE google_oauth_states ADD COLUMN code_verifier TEXT")
             if "browser_hash" not in oauth_cols:
                 connection.execute("ALTER TABLE google_oauth_states ADD COLUMN browser_hash TEXT")
+            self._add_owner_columns(connection)
+
+    @staticmethod
+    def _add_owner_columns(connection: sqlite3.Connection) -> None:
+        """Add tenant ownership without deleting legacy demo rows."""
+        for table in ("appointments", "conversations", "handoff_requests", "metrics_events"):
+            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+            if "owner_user_id" not in columns:
+                connection.execute(f"ALTER TABLE {table} ADD COLUMN owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL")
+            connection.execute(
+                f"CREATE INDEX IF NOT EXISTS {table}_owner_user_idx ON {table}(owner_user_id)"
+            )
 

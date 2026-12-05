@@ -14,7 +14,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, status
 from fastapi.responses import RedirectResponse
 from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request as GoogleRequest
@@ -192,6 +192,30 @@ def _create_session(database: Database, user_id: int, previous_token: str | None
 
 def _user_payload(row: sqlite3.Row) -> dict[str, Any]:
     return {"id": row["id"], "email": row["email"], "name": row["display_name"]}
+
+
+def optional_current_user(request: Request, database: Database = Depends(get_database)) -> dict[str, Any] | None:
+    """Return the authenticated account when present; never treat a guest as an account."""
+    session = _current_session(request, database)
+    return _user_payload(session) if session is not None else None
+
+
+def websocket_current_user_id(websocket: WebSocket, database: Database) -> int | None:
+    """Read the same HttpOnly session cookie for a WebSocket upgrade."""
+    from http.cookies import SimpleCookie
+
+    cookies = SimpleCookie()
+    cookies.load(websocket.headers.get("cookie", ""))
+    token = cookies.get(SESSION_COOKIE)
+    if not token:
+        return None
+    now = int(time.time())
+    with database.connect() as connection:
+        row = connection.execute(
+            "SELECT user_id FROM auth_sessions WHERE token_hash = ? AND expires_at > ?",
+            (_digest(token.value), now),
+        ).fetchone()
+    return int(row["user_id"]) if row else None
 
 
 @router.get("/session")
