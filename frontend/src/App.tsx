@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { Analytics } from "@vercel/analytics/react";
 import { Appointment, AuthUser, getAppointments, getAuthSession, getHandoffs, getMetrics, getProviderStatus, Handoff, MetricsSummary, ProviderStatus, sendConversationTurn, synthesizeSpeech, wsBase } from "./api";
 import { computeRms, DEFAULT_VAD_CONFIG, downsampleTo16kPcm } from "./audio/pcmResampler";
 import { CheckIcon, MicIcon, MicOffIcon, StopIcon } from "./components/Icons";
@@ -913,9 +914,34 @@ export default function App() {
           path === "/signup" ? "Create account — SVARA" :
             "SVARA AI — A thoughtful first hello";
   }, [path]);
-  if (path === "/demo") return <ReceptionistDemo />;
-  if (path === "/dashboard" || path === "/profile") return <DashboardPage />;
-  if (path === "/signin") return <AccessPage mode="signin" />;
-  if (path === "/signup") return <AccessPage mode="signup" />;
-  return <LandingPage />;
+  if (path === "/demo") return (
+    <>
+      <ReceptionistDemo />
+      <Analytics />
+    </>
+  );
+  if (path === "/dashboard" || path === "/profile") return (
+    <>
+      <DashboardPage />
+      <Analytics />
+    </>
+  );
+  if (path === "/signin") return (
+    <>
+      <AccessPage mode="signin" />
+      <Analytics />
+    </>
+  );
+  if (path === "/signup") return (
+    <>
+      <AccessPage mode="signup" />
+      <Analytics />
+    </>
+  );
+  return (
+    <>
+      <LandingPage />
+      <Analytics />
+    </>
+  );
 }
