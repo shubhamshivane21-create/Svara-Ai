@@ -94,6 +94,27 @@ Keep both terminals running. Open the Vite URL shown in the second terminal,
 normally http://localhost:5173. API documentation is at
 http://localhost:8000/docs.
 
+## Vercel Services deployment
+
+The repository declares two Vercel Services in the root `vercel.json`:
+`frontend` (Vite) is public at `/`; `backend` (FastAPI) is public only through
+`/api/*`. The frontend uses same-domain `/api` requests in production, while
+local development continues to use `localhost:8000`.
+
+Before a production deployment, configure these Vercel environment variables
+for the backend service only: `GEMINI_API_KEY`, `DEEPGRAM_API_KEY`,
+`ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `GOOGLE_CLIENT_ID`,
+`GOOGLE_CLIENT_SECRET`, `SVARA_SESSION_SECRET`, `SVARA_PUBLIC_BASE_URL` as
+`https://<your-domain>`, `SVARA_FRONTEND_URL` as
+`https://<your-domain>`, and `SVARA_FRONTEND_ORIGINS` as
+`https://<your-domain>`. Google OAuth must allow the callback
+`https://<your-domain>/api/auth/google/callback`. Never commit their values.
+
+The current SQLite implementation is suitable for local development only.
+Use a managed Postgres provider such as Neon before treating a Vercel
+deployment as durable, because function-local files are not shared or
+persistent across Vercel instances.
+
 ## Test
 
 From the repository root:

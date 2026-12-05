@@ -38,7 +38,11 @@ export type AuthResult = { user: AuthUser; csrf_token: string };
 // localhost and 127.0.0.1, even though both address this computer.
 const browserHost = window.location.hostname;
 const backendHost = ["localhost", "::1", "127.0.0.1"].includes(browserHost) ? "localhost" : browserHost;
-const apiBase = import.meta.env.VITE_API_BASE_URL || `${window.location.protocol}//${backendHost}:8000`;
+const apiBase = import.meta.env.VITE_API_BASE_URL || (
+  import.meta.env.DEV
+    ? `${window.location.protocol}//${backendHost}:8000`
+    : `${window.location.origin}/api`
+);
 export const wsBase = apiBase.replace(/^http/, "ws");
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {

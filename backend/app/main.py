@@ -23,6 +23,7 @@ from .services import (BusinessRuleError, NotFoundOrUnauthorizedError, book_appo
                        check_availability, list_appointments, reschedule_appointment, seed_demo_data, verify_customer)
 from .metrics import elapsed_ms, metrics_summary, record_event
 from .auth import optional_current_user, router as auth_router, websocket_current_user_id
+from .api_prefix import ApiPrefixMiddleware
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
 
@@ -38,6 +39,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="SVARA Appointment API", version="0.1.0", lifespan=lifespan)
+app.add_middleware(ApiPrefixMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(get_settings().frontend_origins),

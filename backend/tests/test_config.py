@@ -25,3 +25,31 @@ def test_relative_database_path_resolves_from_project_root(tmp_path, monkeypatch
     settings = config.get_settings()
 
     assert settings.database_path == Path(tmp_path / "data" / "svara-test.db")
+
+
+def test_vercel_api_prefix_routes_to_existing_fastapi_endpoints():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app) as client:
+        response = client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+def test_vercel_api_prefix_is_included_in_google_oauth_callback(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "vercel-test-client")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "vercel-test-secret")
+    monkeypatch.setenv("SVARA_PUBLIC_BASE_URL", "https://svara.example")
+    monkeypatch.setenv("SVARA_FRONTEND_URL", "https://svara.example")
+    monkeypatch.setenv("SVARA_FRONTEND_ORIGINS", "https://svara.example")
+
+    with TestClient(app) as client:
+        response = client.get("/api/auth/google", follow_redirects=False)
+
+    assert response.status_code == 302
+    assert "redirect_uri=https%3A%2F%2Fsvara.example%2Fapi%2Fauth%2Fgoogle%2Fcallback" in response.headers["location"]
