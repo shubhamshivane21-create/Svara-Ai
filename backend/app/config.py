@@ -50,7 +50,11 @@ class Settings:
 
 def get_settings() -> Settings:
     _load_local_env()
-    database_path = Path(os.getenv("SVARA_DB_PATH", "svara.db"))
+    # Vercel functions can write only to /tmp. A managed database must be used
+    # for durable production records, but this keeps the hackathon demo healthy
+    # when no external database has been configured yet.
+    default_database_path = "/tmp/svara.db" if os.getenv("VERCEL") else "svara.db"
+    database_path = Path(os.getenv("SVARA_DB_PATH", default_database_path))
     if not database_path.is_absolute():
         database_path = PROJECT_ROOT / database_path
     frontend_origins = tuple(
