@@ -11,7 +11,7 @@ from .agent.conversation import process_turn
 from .agent.handoff import list_handoffs
 from .agent.knowledge import list_knowledge_documents, save_uploaded_document, search_knowledge_base
 from .agent.realtime_voice import handle_voice_websocket
-from .agent.speech import ensure_shared_voice, synthesize_speech, transcribe_audio
+from .agent.speech import close_persistent_tts_client, ensure_shared_voice, synthesize_speech, transcribe_audio
 from .agent.telephony import build_twilio_stream_twiml, handle_twilio_media_stream
 from .config import get_settings, provider_status
 from .database import Database
@@ -31,7 +31,10 @@ MAX_AUDIO_BYTES = 15 * 1024 * 1024
 async def lifespan(_: FastAPI):
     database.initialize()
     seed_demo_data(database)
-    yield
+    try:
+        yield
+    finally:
+        await close_persistent_tts_client()
 
 
 app = FastAPI(title="SVARA Appointment API", version="0.1.0", lifespan=lifespan)

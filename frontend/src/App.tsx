@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Appointment, AuthUser, getAppointments, getAuthSession, getHandoffs, getMetrics, getProviderStatus, Handoff, MetricsSummary, ProviderStatus, sendConversationTurn, synthesizeSpeech, wsBase } from "./api";
+import { computeRms, DEFAULT_VAD_CONFIG, downsampleTo16kPcm } from "./audio/pcmResampler";
 import { CheckIcon, MicIcon, MicOffIcon, StopIcon } from "./components/Icons";
 import SidebarLayout from "./components/SidebarLayout";
 import AccessPage from "./pages/AccessPage";
@@ -9,27 +10,7 @@ import LandingPage from "./pages/LandingPage";
 type VoiceState = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "interrupted" | "error";
 type Message = { role: "customer" | "assistant"; text: string };
 
-function downsampleTo16kPcm(input: Float32Array, inputSampleRate: number): ArrayBuffer {
-  const targetRate = 16000;
-  const ratio = inputSampleRate / targetRate;
-  const outputLength = Math.max(1, Math.floor(input.length / ratio));
-  const buffer = new ArrayBuffer(outputLength * 2);
-  const view = new DataView(buffer);
-  for (let i = 0; i < outputLength; i++) {
-    const start = Math.floor(i * ratio);
-    const end = Math.min(input.length, Math.floor((i + 1) * ratio));
-    let sum = 0;
-    let count = 0;
-    for (let j = start; j < end; j++) {
-      sum += input[j];
-      count++;
-    }
-    const sample = count > 0 ? sum / count : input[start] || 0;
-    const clamped = Math.max(-1, Math.min(1, sample));
-    view.setInt16(i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
-  }
-  return buffer;
-}
+const AUDIO_LEVEL_THROTTLE_MS = 65;
 
 const starter: Message = {
   role: "assistant",
@@ -110,9 +91,14 @@ function ReceptionistDemo() {
   const speechRequestIdRef = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const workletNodeRef = useRef<AudioWorkletNode | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const silentGainRef = useRef<GainNode | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const keepaliveTimerRef = useRef<number | null>(null);
+  const activeTurnIdRef = useRef<string | null>(null);
+  const cancelledTurnIdsRef = useRef<Set<string>>(new Set());
   const mutedRef = useRef(false);
   const voiceActiveRef = useRef(false);
   const voiceStateRef = useRef<VoiceState>("idle");
@@ -120,6 +106,7 @@ function ReceptionistDemo() {
 
   useEffect(() => {
     mutedRef.current = muted;
+    workletNodeRef.current?.port.postMessage({ type: "mute", muted });
   }, [muted]);
 
   useEffect(() => {
@@ -217,20 +204,36 @@ function ReceptionistDemo() {
     }
   };
 
-  const stopVoiceSession = () => {
+  const stopVoiceSession = (nextState: VoiceState = "idle") => {
     stopSpeech();
     if (keepaliveTimerRef.current !== null) {
       window.clearInterval(keepaliveTimerRef.current);
       keepaliveTimerRef.current = null;
+    }
+    if (workletNodeRef.current) {
+      workletNodeRef.current.port.onmessage = null;
+      workletNodeRef.current.disconnect();
+      workletNodeRef.current = null;
     }
     if (processorRef.current) {
       processorRef.current.disconnect();
       processorRef.current.onaudioprocess = null;
       processorRef.current = null;
     }
+    if (sourceRef.current) {
+      sourceRef.current.disconnect();
+      sourceRef.current = null;
+    }
+    if (silentGainRef.current) {
+      silentGainRef.current.disconnect();
+      silentGainRef.current = null;
+    }
     if (audioContextRef.current) {
-      void audioContextRef.current.close();
+      const ctx = audioContextRef.current;
       audioContextRef.current = null;
+      if (ctx.state !== "closed") {
+        void ctx.close().catch(() => {});
+      }
     }
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
@@ -238,6 +241,9 @@ function ReceptionistDemo() {
       if (wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: "flush" }));
       }
+      wsRef.current.onopen = null;
+      wsRef.current.onmessage = null;
+      wsRef.current.onerror = null;
       wsRef.current.onclose = null;
       wsRef.current.close();
       wsRef.current = null;
@@ -246,11 +252,15 @@ function ReceptionistDemo() {
     setMuted(false);
     setInterimTranscript("");
     setAudioLevel(0);
-    setVoiceState("idle");
+    setVoiceState(nextState);
   };
 
   const interruptAssistant = () => {
     stopSpeech();
+    if (activeTurnIdRef.current) {
+      cancelledTurnIdsRef.current.add(activeTurnIdRef.current);
+      activeTurnIdRef.current = null;
+    }
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "barge_in" }));
     }
@@ -331,6 +341,9 @@ function ReceptionistDemo() {
       stopVoiceSession();
       return;
     }
+    if (voiceState === "connecting" || wsRef.current) {
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
       setVoiceState("error");
       setError("Microphone access is unavailable in this browser. Use the text box below.");
@@ -363,35 +376,106 @@ function ReceptionistDemo() {
       ws.binaryType = "arraybuffer";
       wsRef.current = ws;
 
-      ws.onopen = () => {
+      ws.onopen = async () => {
+        if (wsRef.current !== ws) return;
         setVoiceActive(true);
         setVoiceState("listening");
         const source = audioContext.createMediaStreamSource(stream);
-        const processor = audioContext.createScriptProcessor(4096, 1, 1);
         const silentGain = audioContext.createGain();
         silentGain.gain.value = 0;
-        processorRef.current = processor;
+        sourceRef.current = source;
+        silentGainRef.current = silentGain;
 
-        processor.onaudioprocess = (event) => {
-          const channel = event.inputBuffer.getChannelData(0);
-          let sum = 0;
-          for (let i = 0; i < channel.length; i++) sum += channel[i] * channel[i];
-          const rms = Math.sqrt(sum / channel.length);
-          const normalizedLevel = mutedRef.current ? 0 : Math.min(1, rms * 8);
-          setAudioLevel(normalizedLevel);
+        let noiseFloor = 0.008;
+        let bargeInFrames = 0;
+        let lastLevelUpdate = 0;
+        let lastLevelValue = 0;
 
-          // Client-side barge-in when user speaks clearly while AI is speaking
-          if (!mutedRef.current && voiceStateRef.current === "speaking" && rms > 0.045) {
-            interruptAssistant();
+        const handleAudioFrame = (rms: number, pcm: ArrayBuffer | null) => {
+          const speechThreshold = Math.max(DEFAULT_VAD_CONFIG.minSpeechRms, noiseFloor * DEFAULT_VAD_CONFIG.noiseMultiplier);
+          const isSpeechFrame = !mutedRef.current && rms >= speechThreshold;
+
+          if (!mutedRef.current && !isSpeechFrame && voiceStateRef.current !== "speaking") {
+            noiseFloor = noiseFloor * 0.94 + rms * 0.06;
           }
-          if (!mutedRef.current && ws.readyState === WebSocket.OPEN) {
-            ws.send(downsampleTo16kPcm(channel, audioContext.sampleRate));
+
+          const normalizedLevel = mutedRef.current ? 0 : isSpeechFrame ? Math.min(1, rms * 8) : Math.min(0.18, rms * 3);
+          const now = performance.now();
+          if (
+            (now - lastLevelUpdate >= AUDIO_LEVEL_THROTTLE_MS && Math.abs(normalizedLevel - lastLevelValue) >= 0.02) ||
+            (normalizedLevel === 0 && lastLevelValue !== 0)
+          ) {
+            lastLevelUpdate = now;
+            lastLevelValue = normalizedLevel;
+            setAudioLevel(normalizedLevel);
+          }
+
+          // Smart Barge-In: require sustained speech across multiple frames (ignores clicks & spikes)
+          const bargeInThreshold = Math.max(
+            DEFAULT_VAD_CONFIG.bargeInMinRms,
+            noiseFloor * DEFAULT_VAD_CONFIG.bargeInNoiseMultiplier,
+          );
+          if (!mutedRef.current && voiceStateRef.current === "speaking") {
+            if (rms >= bargeInThreshold) {
+              bargeInFrames += 1;
+              if (bargeInFrames >= DEFAULT_VAD_CONFIG.bargeInConsecutiveFrames) {
+                bargeInFrames = 0;
+                interruptAssistant();
+              }
+            } else {
+              bargeInFrames = 0;
+            }
+          } else {
+            bargeInFrames = 0;
+          }
+
+          // Stream continuous real 16 kHz PCM audio so Deepgram's neural VAD and endpointing
+          // receive natural speech boundaries without destructive digital zero-gating.
+          if (ws.readyState === WebSocket.OPEN && !mutedRef.current && pcm) {
+            ws.send(pcm);
           }
         };
 
-        source.connect(processor);
-        processor.connect(silentGain);
-        silentGain.connect(audioContext.destination);
+        let usingWorklet = false;
+        if (typeof AudioWorkletNode !== "undefined" && audioContext.audioWorklet) {
+          try {
+            await audioContext.audioWorklet.addModule("/audio/svara-capture-processor.js");
+            if (ws.readyState === WebSocket.OPEN && audioContext.state !== "closed") {
+              const workletNode = new AudioWorkletNode(audioContext, "svara-capture-processor", {
+                numberOfInputs: 1,
+                numberOfOutputs: 1,
+                channelCount: 1,
+              });
+              workletNodeRef.current = workletNode;
+              workletNode.port.postMessage({ type: "mute", muted: mutedRef.current });
+              workletNode.port.onmessage = (event: MessageEvent<{ type: string; pcm: ArrayBuffer | null; rms: number }>) => {
+                if (event.data?.type === "audio") {
+                  handleAudioFrame(event.data.rms, event.data.pcm);
+                }
+              };
+              source.connect(workletNode);
+              workletNode.connect(silentGain);
+              silentGain.connect(audioContext.destination);
+              usingWorklet = true;
+            }
+          } catch (workletError) {
+            console.warn("AudioWorklet unavailable; falling back to ScriptProcessorNode.", workletError);
+          }
+        }
+
+        if (!usingWorklet && ws.readyState === WebSocket.OPEN && audioContext.state !== "closed") {
+          const processor = audioContext.createScriptProcessor(2048, 1, 1);
+          processorRef.current = processor;
+          processor.onaudioprocess = (event) => {
+            const channel = event.inputBuffer.getChannelData(0);
+            const rms = computeRms(channel);
+            const pcm = mutedRef.current ? null : downsampleTo16kPcm(channel, audioContext.sampleRate);
+            handleAudioFrame(rms, pcm);
+          };
+          source.connect(processor);
+          processor.connect(silentGain);
+          silentGain.connect(audioContext.destination);
+        }
 
         keepaliveTimerRef.current = window.setInterval(() => {
           if (ws.readyState === WebSocket.OPEN) {
@@ -401,63 +485,76 @@ function ReceptionistDemo() {
       };
 
       ws.onmessage = async (event) => {
+        let data: Record<string, unknown>;
         try {
-          const data = JSON.parse(event.data as string);
-          if (data.type === "speech_started") {
-            if (voiceStateRef.current === "speaking") {
-              stopSpeech();
-              setVoiceState("interrupted");
-            }
-          } else if (data.type === "state") {
-            if (data.state === "thinking") setVoiceState("thinking");
-            else if (data.state === "listening" && voiceStateRef.current !== "speaking") setVoiceState("listening");
-          } else if (data.type === "transcript") {
-            if (data.is_final) {
-              setInterimTranscript("");
-              setMessages((current) => [...current, { role: "customer", text: data.text }]);
-            } else {
-              setInterimTranscript(data.text);
-            }
-          } else if (data.type === "assistant_text") {
-            if (data.conversation_id) setConversationId(data.conversation_id);
-            setMessages((current) => [...current, { role: "assistant", text: data.text }]);
-            void refreshAppointments();
-          } else if (data.type === "audio") {
-            const binary = atob(data.data as string);
+          data = JSON.parse(event.data as string) as Record<string, unknown>;
+        } catch (parseError) {
+          console.warn("Malformed WebSocket frame ignored.", parseError);
+          return;
+        }
+        const turnId = typeof data.turn_id === "string" ? data.turn_id : null;
+        if (data.type === "speech_started") {
+          if (voiceStateRef.current === "speaking") {
+            interruptAssistant();
+          }
+        } else if (data.type === "state") {
+          if (data.state === "thinking") setVoiceState("thinking");
+          else if (data.state === "listening" && voiceStateRef.current !== "speaking") setVoiceState("listening");
+        } else if (data.type === "transcript") {
+          if (data.is_final) {
+            setInterimTranscript("");
+            setMessages((current) => [...current, { role: "customer", text: String(data.text || "") }]);
+          } else {
+            setInterimTranscript(String(data.text || ""));
+          }
+        } else if (data.type === "assistant_text") {
+          if (turnId) activeTurnIdRef.current = turnId;
+          if (typeof data.conversation_id === "string") setConversationId(data.conversation_id);
+          setMessages((current) => [...current, { role: "assistant", text: String(data.text || "") }]);
+          void refreshAppointments();
+        } else if (data.type === "audio") {
+          if (turnId && cancelledTurnIdsRef.current.has(turnId)) return;
+          try {
+            const binary = atob(String(data.data || ""));
             const bytes = new Uint8Array(binary.length);
             for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-            const blob = new Blob([bytes], { type: data.mime || "audio/mpeg" });
+            const blob = new Blob([bytes], { type: String(data.mime || "audio/mpeg") });
             await playAudioBlob(blob);
-          } else if (data.type === "speak_browser") {
-            speak(
-              data.text,
-              (st) => setVoiceState(st === "idle" && voiceActiveRef.current ? "listening" : st),
-              setError,
-              speechRate,
-              speechVolume,
-              selectedVoice,
-              browserVoices,
-            );
-          } else if (data.type === "error") {
-            setError(data.detail || "Real-time voice encountered an error.");
+          } catch (playbackError) {
+            console.warn("Audio playback failed; recovering voice state.", playbackError);
+            setError("Audio playback was blocked or failed. The reply text is shown above.");
+            setVoiceState(voiceActiveRef.current ? "listening" : "idle");
           }
-        } catch {
-          // Ignore malformed control frames
+        } else if (data.type === "speak_browser") {
+          if (turnId && cancelledTurnIdsRef.current.has(turnId)) return;
+          speak(
+            String(data.text || ""),
+            (st) => setVoiceState(st === "idle" && voiceActiveRef.current ? "listening" : st),
+            setError,
+            speechRate,
+            speechVolume,
+            selectedVoice,
+            browserVoices,
+          );
+        } else if (data.type === "error") {
+          setError(String(data.detail || "Real-time voice encountered an error."));
+          setVoiceState(voiceActiveRef.current ? "listening" : "error");
         }
       };
 
       ws.onerror = () => {
+        stopVoiceSession("error");
         setError("Real-time voice WebSocket failed to connect. Use text input or try again.");
       };
 
       ws.onclose = () => {
-        if (voiceActiveRef.current) {
+        if (voiceActiveRef.current || voiceStateRef.current === "connecting") {
           stopVoiceSession();
         }
       };
     } catch (microphoneError) {
       const name = microphoneError instanceof DOMException ? microphoneError.name : "";
-      setVoiceState("error");
+      stopVoiceSession("error");
       setError(
         name === "NotAllowedError" || name === "SecurityError"
           ? "Microphone permission was denied. Allow microphone access or use the text box below."

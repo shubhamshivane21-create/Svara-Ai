@@ -21,6 +21,15 @@ def _load_local_env() -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+def _bounded_int_env(name: str, default: int, minimum: int, maximum: int) -> int:
+    """Read a non-secret duration setting without allowing invalid provider values."""
+    try:
+        value = int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+    return value if minimum <= value <= maximum else default
+
+
 @dataclass(frozen=True)
 class Settings:
     database_path: Path
@@ -30,6 +39,8 @@ class Settings:
     elevenlabs_api_key: str | None = field(default=None, repr=False)
     elevenlabs_voice_id: str | None = None
     speech_language: str = "en-IN"
+    deepgram_endpointing_ms: int = 750
+    deepgram_utterance_end_ms: int = 1300
     google_client_id: str | None = field(default=None, repr=False)
     google_client_secret: str | None = field(default=None, repr=False)
     public_base_url: str = "http://localhost:8000"
@@ -59,6 +70,8 @@ def get_settings() -> Settings:
                         or ELEVENLABS_SHARED_VOICE_ID
                     ),
                     speech_language=os.getenv("SVARA_SPEECH_LANGUAGE", "en-IN"),
+                    deepgram_endpointing_ms=_bounded_int_env("SVARA_DEEPGRAM_ENDPOINTING_MS", 750, 100, 3000),
+                    deepgram_utterance_end_ms=_bounded_int_env("SVARA_DEEPGRAM_UTTERANCE_END_MS", 1300, 1000, 5000),
                     google_client_id=os.getenv("GOOGLE_CLIENT_ID") or None,
                     google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET") or None,
                     public_base_url=os.getenv("SVARA_PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/"),
@@ -76,7 +89,8 @@ def provider_status() -> dict:
             "provider": "deepgram",
             "configured": bool(settings.deepgram_api_key),
             "mode": (
-                f"Nova-3 backend transcription active ({settings.speech_language})"
+                f"Nova-3 streaming transcription active ({settings.speech_language}; "
+                f"endpointing {settings.deepgram_endpointing_ms} ms)"
                 if settings.deepgram_api_key else "text fallback active"
             ),
         },

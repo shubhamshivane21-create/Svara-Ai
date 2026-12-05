@@ -11,7 +11,29 @@ ELEVENLABS_SHARED_VOICE_ID = "W7iR5kTNHozpIl2Jqq15"
 ELEVENLABS_SHARED_VOICE_NAME = "SVARA receptionist"
 ELEVENLABS_FREE_FALLBACK_VOICE_ID = "EXAVITQu4vr4xnSDxMaL"
 _shared_voice_ready: set[str] = set()
+_paid_only_voices: set[str] = set()
 _shared_voice_lock = asyncio.Lock()
+_DEFAULT_ASYNC_CLIENT = httpx.AsyncClient
+_persistent_tts_client: httpx.AsyncClient | None = None
+_persistent_tts_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _get_persistent_tts_client() -> httpx.AsyncClient:
+    global _persistent_tts_client, _persistent_tts_loop
+    loop = asyncio.get_running_loop()
+    if _persistent_tts_client is None or _persistent_tts_client.is_closed or _persistent_tts_loop is not loop:
+        _persistent_tts_client = httpx.AsyncClient(timeout=45.0)
+        _persistent_tts_loop = loop
+    return _persistent_tts_client
+
+
+async def close_persistent_tts_client() -> None:
+    global _persistent_tts_client, _persistent_tts_loop
+    client = _persistent_tts_client
+    _persistent_tts_client = None
+    _persistent_tts_loop = None
+    if client is not None and not client.is_closed:
+        await client.aclose()
 
 
 async def transcribe_audio(audio: bytes, content_type: str, api_key: str, language: str) -> dict:
@@ -73,22 +95,40 @@ async def ensure_shared_voice(api_key: str, voice_id: str) -> None:
         _shared_voice_ready.add(voice_id)
 
 
-async def synthesize_speech(text: str, api_key: str, voice_id: str) -> bytes:
-    async with httpx.AsyncClient(timeout=45.0) as client:
+async def synthesize_speech(
+    text: str,
+    api_key: str,
+    voice_id: str,
+    *,
+    output_format: str = "mp3_44100_128",
+    model_id: str = "eleven_flash_v2_5",
+) -> bytes:
+    params = {"output_format": output_format, "optimize_streaming_latency": "3"}
+    body = {"text": text, "model_id": model_id}
+    headers = {"xi-api-key": api_key}
+    target_voice = ELEVENLABS_FREE_FALLBACK_VOICE_ID if voice_id in _paid_only_voices else voice_id
+
+    async def _post(client: httpx.AsyncClient) -> bytes:
         response = await client.post(
-            f"{ELEVENLABS_ENDPOINT}/{voice_id}",
-            params={"output_format": "mp3_44100_128"},
-            json={"text": text, "model_id": "eleven_multilingual_v2"},
-            headers={"xi-api-key": api_key},
+            f"{ELEVENLABS_ENDPOINT}/{target_voice}",
+            params=params,
+            json=body,
+            headers=headers,
         )
-        if getattr(response, "status_code", 200) == 402 and voice_id != ELEVENLABS_FREE_FALLBACK_VOICE_ID:
+        if getattr(response, "status_code", 200) == 402 and target_voice != ELEVENLABS_FREE_FALLBACK_VOICE_ID:
+            _paid_only_voices.add(voice_id)
             response = await client.post(
                 f"{ELEVENLABS_ENDPOINT}/{ELEVENLABS_FREE_FALLBACK_VOICE_ID}",
-                params={"output_format": "mp3_44100_128"},
-                json={"text": text, "model_id": "eleven_multilingual_v2"},
-                headers={"xi-api-key": api_key},
+                params=params,
+                json=body,
+                headers=headers,
             )
         response.raise_for_status()
-    if not response.content:
-        raise ValueError("Speech provider returned an empty audio response.")
-    return response.content
+        if not response.content:
+            raise ValueError("Speech provider returned an empty audio response.")
+        return response.content
+
+    if httpx.AsyncClient is not _DEFAULT_ASYNC_CLIENT:
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            return await _post(client)
+    return await _post(_get_persistent_tts_client())

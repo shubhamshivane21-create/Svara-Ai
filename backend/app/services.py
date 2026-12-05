@@ -64,8 +64,10 @@ def available_times(database: Database, service: str, appointment_date: date) ->
 
 def check_availability(database: Database, service: str, appointment_date: date, preferred_time: str | None) -> dict:
     normalize_service(service)
-    if appointment_date < datetime.now(TIMEZONE).date() or appointment_date.weekday() == 6:
-        return {"available": False, "alternatives": [], "reason": "The requested date is unavailable."}
+    if appointment_date < datetime.now(TIMEZONE).date():
+        return {"available": False, "alternatives": [], "reason": "Appointments cannot be scheduled in the past."}
+    if appointment_date.weekday() == 6:
+        return {"available": False, "alternatives": [], "reason": "SVARA Service Studio is closed on Sundays."}
     alternatives = available_times(database, service, appointment_date)
     if preferred_time:
         validate_slot(appointment_date, preferred_time)

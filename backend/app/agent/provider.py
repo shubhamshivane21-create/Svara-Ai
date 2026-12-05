@@ -12,6 +12,7 @@ succeeded until the backend confirms it. Verify identity before changing
 records and require explicit confirmation for every mutation."""
 
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent"
+_HTTP_CLIENT = httpx.Client(timeout=8.0)
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,9 @@ class RuleBasedProvider:
             return Intent("reschedule")
         if re.search(r"\b(cancel|cancellation)\b", text):
             return Intent("cancel")
-        if re.search(r"\b(book|appointment|schedule|reserve|slot)\b", text):
+        if re.search(r"\b(forget|never mind|nevermind|drop|stop)\b.*\b(book|booking|appointment)\b", text):
+            return Intent("faq")
+        if re.search(r"\b(book|booking|appointment|schedule|reserve|slot)\b", text):
             return Intent("book")
         if re.search(r"\b(available|availability|free|open at)\b", text):
             return Intent("availability")
@@ -60,15 +63,16 @@ class GeminiIntentProvider:
             "greeting, availability, book, reschedule, cancel, handoff, or faq. Do not explain. Message: " + message
         )
         try:
-            response = httpx.post(
+            response = _HTTP_CLIENT.post(
                 self.endpoint,
                 params={"key": key},
                 json={"contents": [{"parts": [{"text": prompt}]}]},
-                timeout=8.0,
             )
             response.raise_for_status()
             text = response.json()["candidates"][0]["content"]["parts"][0]["text"].strip().lower()
             valid = {"greeting", "availability", "book", "reschedule", "cancel", "handoff", "faq"}
+            if text == "greeting" and len(lowered.split()) > 4:
+                return Intent("faq")
             return Intent(text) if text in valid else None
         except (httpx.HTTPError, KeyError, IndexError, TypeError):
             return None
@@ -87,14 +91,13 @@ class GeminiIntentProvider:
             f"Message: {message}"
         )
         try:
-            response = httpx.post(
+            response = _HTTP_CLIENT.post(
                 self.endpoint,
                 params={"key": key},
                 json={
                     "contents": [{"parts": [{"text": prompt}]}],
                     "generationConfig": {"responseMimeType": "application/json", "temperature": 0.0},
                 },
-                timeout=8.0,
             )
             response.raise_for_status()
             raw = response.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
