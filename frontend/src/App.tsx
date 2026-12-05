@@ -401,17 +401,41 @@ function ReceptionistDemo() {
         let bargeInFrames = 0;
         let lastLevelUpdate = 0;
         let lastLevelValue = 0;
+        let turnSpeechFrames = 0;
+        let localTurnActive = false;
+        let lastTurnSpeechAt = 0;
 
         const handleAudioFrame = (rms: number, pcm: ArrayBuffer | null) => {
           const speechThreshold = Math.max(DEFAULT_VAD_CONFIG.minSpeechRms, noiseFloor * DEFAULT_VAD_CONFIG.noiseMultiplier);
           const isSpeechFrame = !mutedRef.current && rms >= speechThreshold;
+          const turnSpeechThreshold = Math.max(0.025, noiseFloor * 3);
+          const isTurnSpeech = !mutedRef.current && rms >= turnSpeechThreshold;
+          const now = performance.now();
+
+          // Deepgram remains the transcription authority. This local VAD only
+          // provides a reliable end-of-turn nudge when room noise prevents the
+          // remote endpoint detector from observing a clean silence boundary.
+          if (isTurnSpeech) {
+            turnSpeechFrames += 1;
+            if (turnSpeechFrames >= 3) {
+              localTurnActive = true;
+              lastTurnSpeechAt = now;
+            }
+          } else {
+            turnSpeechFrames = 0;
+            if (localTurnActive && now - lastTurnSpeechAt >= 900) {
+              localTurnActive = false;
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: "flush" }));
+              }
+            }
+          }
 
           if (!mutedRef.current && !isSpeechFrame && voiceStateRef.current !== "speaking") {
             noiseFloor = noiseFloor * 0.94 + rms * 0.06;
           }
 
           const normalizedLevel = mutedRef.current ? 0 : isSpeechFrame ? Math.min(1, rms * 8) : Math.min(0.18, rms * 3);
-          const now = performance.now();
           if (
             (now - lastLevelUpdate >= AUDIO_LEVEL_THROTTLE_MS && Math.abs(normalizedLevel - lastLevelValue) >= 0.02) ||
             (normalizedLevel === 0 && lastLevelValue !== 0)

@@ -269,6 +269,10 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database, owner
                             transcript_parts.clear()
                             await safe_send({"type": "state", "state": "listening"})
                         elif msg_type == "flush":
+                            # Explicitly ask Deepgram to close the current audio
+                            # segment. This is needed when steady background noise
+                            # prevents its endpoint detector from finding silence.
+                            await dg_ws.send(json.dumps({"type": "Finalize"}))
                             if transcript_parts:
                                 buffered = " ".join(transcript_parts).strip()
                                 transcript_parts.clear()
