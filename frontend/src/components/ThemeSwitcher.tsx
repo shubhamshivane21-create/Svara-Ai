@@ -10,7 +10,10 @@ const THEMES: { id: SvaraTheme; label: string; swatch: string }[] = [
 
 export function initTheme(): SvaraTheme {
   const saved = typeof window !== "undefined" ? localStorage.getItem("svara-theme") : null;
-  const theme: SvaraTheme = saved === "forest" || saved === "navy" || saved === "light" ? saved : "forest";
+  const version = typeof window !== "undefined" ? localStorage.getItem("svara-theme-version") : null;
+  // Reset the old dark default once, while preserving choices made after Paper
+  // became the product default.
+  const theme: SvaraTheme = version === "2" && (saved === "forest" || saved === "navy" || saved === "light") ? saved : "light";
   if (typeof document !== "undefined") {
     document.documentElement.setAttribute("data-theme", theme);
   }
@@ -23,6 +26,7 @@ export default function ThemeSwitcher({ compact = false }: { compact?: boolean }
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("svara-theme", theme);
+    localStorage.setItem("svara-theme-version", "2");
   }, [theme]);
 
   return (

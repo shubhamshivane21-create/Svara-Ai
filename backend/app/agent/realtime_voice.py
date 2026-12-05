@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import contextlib
+import inspect
 import json
 import logging
 import secrets
@@ -53,6 +54,18 @@ def deepgram_stream_params(raw_language: str, settings) -> dict[str, str]:
         "utterance_end_ms": str(settings.deepgram_utterance_end_ms),
         "vad_events": "true",
     }
+
+
+async def connect_deepgram(url: str, api_key: str):
+    """Open Deepgram on both current and older supported websockets packages."""
+    options = {"ping_interval": 20, "ping_timeout": 20}
+    headers = {"Authorization": f"Token {api_key}"}
+    try:
+        connection = websockets.connect(url, additional_headers=headers, **options)
+    except TypeError:
+        # websockets < 14 called this keyword ``extra_headers``.
+        connection = websockets.connect(url, extra_headers=headers, **options)
+    return await connection if inspect.isawaitable(connection) else connection
 
 
 async def handle_voice_websocket(websocket: WebSocket, database: Database, owner_user_id: int | None = None) -> None:
@@ -223,12 +236,7 @@ async def handle_voice_websocket(websocket: WebSocket, database: Database, owner
         await utterance_queue.put((turn_id, clean))
 
     try:
-        async with websockets.connect(
-            dg_url,
-            additional_headers={"Authorization": f"Token {settings.deepgram_api_key}"},
-            ping_interval=20,
-            ping_timeout=20,
-        ) as dg_ws:
+        async with await connect_deepgram(dg_url, settings.deepgram_api_key) as dg_ws:
             logger.info("Deepgram streaming WS connected (lang=%s)", language)
             await safe_send({"type": "state", "state": "listening"})
 
