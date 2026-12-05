@@ -1037,16 +1037,18 @@ html[data-theme="light"] .hero-highlight { background: linear-gradient(120deg, #
 }
 .shell .grid { grid-template-columns: minmax(0, 1.8fr) minmax(290px, .85fr); gap: 22px; }
 .shell .messages {
-  /* Keep the transcript as a compact horizontal workspace rail. Long replies
-     scroll here instead of pushing the walkthrough, controls and composer off-screen. */
-  height: clamp(180px, 25vh, 240px); padding: 12px 6px; gap: 10px;
+  /* Horizontal transcript rail: each turn stays beside the previous one so
+     the demo controls never get pushed down by a long conversation. */
+  height: clamp(150px, 20vh, 190px); padding: 10px 6px; gap: 10px;
+  flex-direction: row; align-items: flex-start; overflow-x: auto; overflow-y: hidden;
   scrollbar-gutter: stable;
 }
 .shell .messages.messages-compact {
-  height: auto; min-height: 0; max-height: 150px;
-  overflow-y: auto; padding-bottom: 4px;
+  height: auto; min-height: 0; max-height: 130px;
+  overflow-x: auto; overflow-y: hidden; padding-bottom: 4px;
 }
-.shell .message { max-width: min(88%, 760px); padding: 10px 13px; }
+.shell .message { flex: 0 0 min(440px, 78%); max-width: none; padding: 10px 13px; }
+.shell .messages.messages-compact .message { flex-basis: min(760px, 100%); }
 .shell .message p { font-size: .88rem; line-height: 1.45; }
 @media (max-width: 900px) {
   .shell .grid { grid-template-columns: 1fr; }
